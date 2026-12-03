@@ -305,7 +305,7 @@ import packageJson from '/package.json';
 import UnauthorizedException from "../exceptions/UnauthorizedException";
 import { resolveNoteType } from '@/services/noteContentService';
 import { createBootStrategy } from '@/services/bootStrategy';
-import { clearAllNoteCache, clearNoteCache } from '@/services/noteCacheService';
+import { clearAllNoteCache, clearNoteCache, getCachedNote } from '@/services/noteCacheService';
 
 const pageSize = 15;
 const NEW_NOTE_TAB_ID = '__new_note__';
@@ -1022,8 +1022,16 @@ export default {
         }
         return;
       }
+
+      const tab = this.$store.getters.editorTabs.find(editorTab => editorTab.id === tabId);
+      const cachedNote = tab?.pinned ? getCachedNote(tabId) : null;
+      this.$store.commit({type: 'clearPrefetchedNote'});
+      if (cachedNote) {
+        this.$store.commit({type: 'setPrefetchedNote', note: cachedNote});
+      }
+
       // Load the note for the selected tab
-      const note = this.notes.find(n => n.id === tabId);
+      const note = cachedNote || this.notes.find(n => n.id === tabId);
       if (note) {
         this.$store.commit({type: 'updateId', id: note.id});
         this.$store.commit({type: 'updateNoteType', noteType: resolveNoteType(note)});
