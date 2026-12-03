@@ -35,7 +35,7 @@
             <option value="" disabled>Category</option>
             <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
           </select>
-          <input v-model="search" placeholder="Search files" />
+          <input v-model="search" placeholder="Search files or tag: <tag>" />
         </div>
 
         <p v-if="error" class="attachment-error" role="alert">{{ error }}</p>
@@ -149,11 +149,12 @@ export default {
       try {
         await this.$nextTick();
         this.pageSize = this.calculatePageSize();
+        const searchQuery = this.parseSearchQuery(this.search);
         const result = await storageService.objects(this.bucketId, this.categoryId, {
           page: this.page,
           pageSize: this.pageSize,
-          search: this.search,
-          tag: this.search
+          search: searchQuery.search,
+          tag: searchQuery.tag
         });
         this.objects = this.page === 1
           ? (result.objects || [])
@@ -201,6 +202,22 @@ export default {
       const availableHeight = Math.max(0, window.innerHeight - listTop - 16);
       const visibleRows = Math.max(1, Math.ceil(availableHeight / rowHeight));
       return Math.min(100, visibleRows + 10);
+    },
+    parseSearchQuery(value) {
+      const query = value.trim();
+      const tagMatch = query.match(/^tag:\s*(.*)$/i);
+
+      if (tagMatch) {
+        return {
+          search: '',
+          tag: tagMatch[1].trim() || '.*'
+        };
+      }
+
+      return {
+        search: query,
+        tag: '.*'
+      };
     },
     handleScroll() {
       const blade = this.$refs.blade;
