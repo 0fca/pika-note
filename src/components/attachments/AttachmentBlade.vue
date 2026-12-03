@@ -39,14 +39,15 @@
         </div>
 
         <p v-if="error" class="attachment-error" role="alert">{{ error }}</p>
-        <p v-if="loading" role="status">Loading…</p>
-        <div v-else class="attachment-list">
+        <p v-if="loading && !objects.length" role="status">Loading…</p>
+        <div class="attachment-list">
           <div v-for="object in objects" :key="object.fullName" class="attachment-row">
             <span class="material-symbols-outlined">description</span>
             <span class="attachment-name" :title="object.humanName">{{ object.humanName }}</span>
             <button type="button" title="Attach" @click="attach(object)">Add</button>
           </div>
           <p v-if="!objects.length && !error">No files found.</p>
+          <p v-if="loadingMore" role="status">Loading more…</p>
         </div>
 
         <section class="attached-section">
@@ -142,6 +143,9 @@ export default {
     async loadObjects() {
       if (!this.bucketId || !this.categoryId) return;
       this.loading = true;
+      const blade = this.$refs.blade;
+      const scrollTop = blade?.scrollTop || 0;
+      const appending = this.page > 1;
       try {
         await this.$nextTick();
         this.pageSize = this.calculatePageSize();
@@ -149,13 +153,16 @@ export default {
           page: this.page,
           pageSize: this.pageSize,
           search: this.search,
-          tag: this.search ? `.*${this.escapeRegex(this.search)}.*` : ''
+          tag: this.search
         });
         this.objects = this.page === 1
           ? (result.objects || [])
           : [...this.objects, ...(result.objects || [])];
         this.hasNextPage = result.pagination?.hasNextPage === true;
         await this.$nextTick();
+        if (appending && blade) {
+          blade.scrollTop = scrollTop;
+        }
         if (this.page === 1 && this.hasNextPage) {
           this.loadMoreIfNeeded();
         }
@@ -173,7 +180,6 @@ export default {
         await this.loadObjects();
       } catch (error) {
         this.page -= 1;
-        throw error;
       } finally {
         this.loadingMore = false;
       }
@@ -195,9 +201,6 @@ export default {
       const availableHeight = Math.max(0, window.innerHeight - listTop - 16);
       const visibleRows = Math.max(1, Math.ceil(availableHeight / rowHeight));
       return Math.min(100, visibleRows + 10);
-    },
-    escapeRegex(value) {
-      return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     },
     handleScroll() {
       const blade = this.$refs.blade;
