@@ -251,13 +251,13 @@
           @open-attachments="attachmentBladeOpen = true"
         />
       </main>
+      <AttachmentBlade
+        :visible="attachmentBladeOpen"
+        :note-id="this.$store.getters.id"
+        :bucket-id="bucketId"
+        @close="attachmentBladeOpen = false"
+      />
     </div>
-
-    <AttachmentBlade
-      :visible="attachmentBladeOpen"
-      :note-id="this.$store.getters.id"
-      @close="attachmentBladeOpen = false"
-    />
 
     <SearchOverlay
       :visible="showSearchOverlay"

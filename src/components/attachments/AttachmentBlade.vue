@@ -24,10 +24,6 @@
         </label>
 
         <div class="attachment-controls">
-          <select v-model="bucketId" @change="loadCategories">
-            <option value="" disabled>Bucket</option>
-            <option v-for="bucket in buckets" :key="bucket.id" :value="bucket.id">{{ bucket.name }}</option>
-          </select>
           <select v-model="categoryId" @change="loadObjects">
             <option value="" disabled>Category</option>
             <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
@@ -67,17 +63,16 @@ export default {
   name: 'AttachmentBlade',
   props: {
     visible: { type: Boolean, default: false },
-    noteId: { type: String, default: '' }
+    noteId: { type: String, default: '' },
+    bucketId: { type: String, default: '' }
   },
   emits: ['close'],
   data() {
     return {
       pinned: false,
-      buckets: [],
       categories: [],
       objects: [],
       attachments: [],
-      bucketId: '',
       categoryId: '',
       search: '',
       loading: false,
@@ -93,6 +88,14 @@ export default {
     noteId() {
       if (this.visible) this.load();
     },
+    bucketId() {
+      if (this.visible) {
+        this.categories = [];
+        this.categoryId = '';
+        this.objects = [];
+        this.loadCategories();
+      }
+    },
     search() {
       clearTimeout(this.searchTimer);
       this.searchTimer = setTimeout(() => this.loadObjects(), 250);
@@ -104,8 +107,6 @@ export default {
       this.error = '';
       try {
         this.attachments = await attachmentService.list(this.noteId);
-        this.buckets = await storageService.buckets();
-        this.bucketId = this.bucketId || this.buckets[0]?.id || '';
         await this.loadCategories();
       } catch (error) {
         this.error = error.message;
@@ -136,7 +137,6 @@ export default {
     async attach(object) {
       try {
         await attachmentService.add(this.noteId, {
-          bucketId: this.bucketId,
           categoryId: this.categoryId,
           objectPath: object.fullName,
           displayName: object.humanName,
@@ -164,25 +164,8 @@ export default {
     },
     async download(attachment) {
       try {
-        const response = await fetch(attachment.downloadUrl, { credentials: 'include' });
-        if (!response.ok && response.status !== 202) throw new Error(`Download failed (${response.status})`);
-        const payload = await response.json();
-        if (payload.downloadUrl) {
-          window.open(payload.downloadUrl, '_blank', 'noopener');
-          return;
-        }
-        if (!payload.statusUrl) throw new Error('Download response did not contain a download URL');
-        for (let attempt = 0; attempt < 20; attempt += 1) {
-          await new Promise(resolve => setTimeout(resolve, 500));
-          const statusResponse = await fetch(payload.statusUrl, { credentials: 'include' });
-          if (!statusResponse.ok) throw new Error(`Download status failed (${statusResponse.status})`);
-          const status = await statusResponse.json();
-          if (status.downloadUrl) {
-            window.open(status.downloadUrl, '_blank', 'noopener');
-            return;
-          }
-        }
-        throw new Error('Download is still being prepared. Please try again.');
+        if (!attachment.downloadUrl) throw new Error('Attachment does not contain a download URL');
+        window.open(attachment.downloadUrl, '_blank', 'noopener');
       } catch (error) {
         this.error = error.message;
       }
@@ -193,6 +176,7 @@ export default {
 
 <style scoped>
 .attachment-blade { position: fixed; z-index: 1200; top: 0; right: 0; bottom: 0; width: min(420px, 92vw); padding: 1rem; overflow-y: auto; background: var(--color-background); border-left: 1px solid var(--color-border); box-shadow: -8px 0 24px rgba(0,0,0,.18); }
+.attachment-blade.pinned { position: relative; inset: auto; z-index: 1; flex: 0 0 min(420px, 30vw); width: auto; height: 100%; box-sizing: border-box; box-shadow: none; }
 .attachment-header, .attachment-header-actions, .attachment-row { display: flex; align-items: center; gap: .6rem; }
 .attachment-header { justify-content: space-between; margin-bottom: 1rem; }
 .attachment-header small { display: block; color: var(--color-text-soft); font-size: .75rem; }
