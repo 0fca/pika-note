@@ -14,7 +14,7 @@
           <small v-if="noteId">Browse and attach files from PikaCore</small>
         </div>
         <div class="attachment-header-actions">
-          <button type="button" title="Pin or unpin" @click="pinned = !pinned">
+          <button class="attachment-pin-button" type="button" title="Pin or unpin" @click="pinned = !pinned">
             <span class="material-symbols-outlined">dock_to_left</span>
           </button>
           <button type="button" title="Close" @click="$emit('close')">
@@ -307,5 +307,17 @@ export default {
 .attachment-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-row a { white-space: nowrap; font-size: .75rem; }
 .attachment-error { color: var(--color-error); }
-@media (max-width: 700px) { .attachment-blade { width: 100vw; } }
+@media (max-width: 700px) {
+  .attachment-blade,
+  .attachment-blade.pinned {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    flex: none;
+    box-shadow: none;
+  }
+
+  .attachment-pin-button { display: none; }
+}
 </style>
