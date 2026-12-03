@@ -248,8 +248,23 @@
           ref="sheetEditor"
           @note-saved="onNoteSaved"
         />
+        <button
+          v-if="showEditor && this.$store.getters.id"
+          class="attachment-toggle"
+          type="button"
+          title="Open attachments"
+          @click="attachmentBladeOpen = true"
+        >
+          <span class="material-symbols-outlined">attach_file</span>
+        </button>
       </main>
     </div>
+
+    <AttachmentBlade
+      :visible="attachmentBladeOpen"
+      :note-id="this.$store.getters.id"
+      @close="attachmentBladeOpen = false"
+    />
 
     <SearchOverlay
       :visible="showSearchOverlay"
@@ -284,6 +299,7 @@ import Select from '../molecules/Select.vue';
 import OrderSwitch from '../molecules/OrderSwitch.vue';
 import SearchOverlay from '../molecules/SearchOverlay.vue';
 import InfiniteScrollLoader from '../molecules/InfiniteScrollLoader.vue';
+import AttachmentBlade from '../attachments/AttachmentBlade.vue';
 import { toastService } from '@/services/toastService';
 import packageJson from '/package.json';
 import UnauthorizedException from "../exceptions/UnauthorizedException";
@@ -313,7 +329,8 @@ export default {
     Info,
     OrderSwitch,
     SearchOverlay,
-    InfiniteScrollLoader
+    InfiniteScrollLoader,
+    AttachmentBlade
   },
   computed: {
     order: {
@@ -439,6 +456,7 @@ export default {
   },
   data: function () {
     return {
+      attachmentBladeOpen: false,
       notes: [],
       buckets: [],
       orderString: "ASC",
@@ -1509,6 +1527,21 @@ export default {
 .collapse-leave-from {
   opacity: 1;
   max-height: 300px;
+}
+
+.attachment-toggle {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1100;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: white;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
 }
 
 /* Dark mode support */
