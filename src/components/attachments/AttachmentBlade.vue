@@ -8,7 +8,7 @@
         </div>
         <div class="attachment-header-actions">
           <button type="button" title="Pin or unpin" @click="pinned = !pinned">
-            <span class="material-symbols-outlined">{{ pinned ? 'push_pin' : 'push_pin' }}</span>
+            <span class="material-symbols-outlined">dock_to_left</span>
           </button>
           <button type="button" title="Close" @click="$emit('close')">
             <span class="material-symbols-outlined">close</span>

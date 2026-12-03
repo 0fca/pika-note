@@ -47,6 +47,11 @@
               <span class="material-symbols-outlined fab-icon">refresh</span>
             </button>
           </li>
+          <li v-if="id">
+            <button id="attachment-fab-action" @click.stop="$emit('open-attachments')" class="btn-floating floating-btn-orange toolbar-icon" title="Open attachments">
+              <span class="material-symbols-outlined fab-icon">link</span>
+            </button>
+          </li>
           <li>
             <button
               @click.stop="toggleAutoSave"
@@ -178,7 +183,7 @@ export default {
   components: {
     Preloader
   },
-  emits: ['note-saved'],
+  emits: ['note-saved', 'open-attachments'],
   computed: {
     id: {
       get() {

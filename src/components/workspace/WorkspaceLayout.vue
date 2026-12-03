@@ -241,22 +241,15 @@
           :key="editorInstanceKey"
           ref="editor"
           @note-saved="onNoteSaved"
+          @open-attachments="attachmentBladeOpen = true"
         />
         <SheetEditor
           v-else-if="showEditor"
           :key="editorInstanceKey"
           ref="sheetEditor"
           @note-saved="onNoteSaved"
+          @open-attachments="attachmentBladeOpen = true"
         />
-        <button
-          v-if="showEditor && this.$store.getters.id"
-          class="attachment-toggle"
-          type="button"
-          title="Open attachments"
-          @click="attachmentBladeOpen = true"
-        >
-          <span class="material-symbols-outlined">attach_file</span>
-        </button>
       </main>
     </div>
 
@@ -1535,21 +1528,6 @@ export default {
 .collapse-leave-from {
   opacity: 1;
   max-height: 300px;
-}
-
-.attachment-toggle {
-  position: fixed;
-  right: 1rem;
-  bottom: 1rem;
-  z-index: 1100;
-  width: 48px;
-  height: 48px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--color-primary);
-  color: white;
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
 }
 
 /* Dark mode support */
