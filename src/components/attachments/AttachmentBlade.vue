@@ -54,8 +54,8 @@
           <strong>Attached to this note</strong>
           <div v-for="attachment in attachments" :key="attachment.id" class="attachment-row">
             <span class="attachment-name">{{ attachment.displayName }}</span>
-            <button type="button" @click="download(attachment)">Download</button>
-            <a :href="attachment.goToUrl" target="_blank" rel="noopener">Go to</a>
+            <button type="button" :disabled="downloading" @click="download(attachment)">Download</button>
+            <button type="button" @click="goTo(attachment)">Go to</button>
           </div>
         </section>
       </template>
@@ -66,6 +66,8 @@
 <script>
 import attachmentService from '@/services/attachmentService';
 import storageService from '@/services/storageService';
+import { authFetch } from '@/services/fetchClient';
+import { prepareBufferedAttachment } from '@/services/bufferedAttachment.mjs';
 
 export default {
   name: 'AttachmentBlade',
@@ -85,6 +87,8 @@ export default {
       search: '',
       loading: false,
       uploading: false,
+      downloading: false,
+      downloadController: null,
       error: '',
       searchTimer: null,
       page: 1,
@@ -99,9 +103,12 @@ export default {
       if (value) {
         this.$nextTick(() => this.observeResize());
         this.load();
+      } else {
+        this.downloadController?.abort();
       }
     },
     noteId() {
+      this.downloadController?.abort();
       if (this.visible) this.load();
     },
     bucketId() {
@@ -274,10 +281,53 @@ export default {
       }
     },
     async download(attachment) {
+      this.downloadController?.abort();
+      const controller = new AbortController();
+      let timedOut = false;
+      const timeout = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 120000);
+      this.downloadController = controller;
+      this.downloading = true;
+      this.error = '';
       try {
-        if (!attachment.downloadUrl) throw new Error('Attachment does not contain a download URL');
-        window.open(attachment.downloadUrl, '_blank', 'noopener');
+        const noteId = this.noteId;
+        const url = await prepareBufferedAttachment(
+          signal => attachmentService.actions(noteId, attachment.id, 'download', signal),
+          authFetch,
+          controller.signal
+        );
+        const link = document.createElement('a');
+        link.href = url;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
       } catch (error) {
+        if (timedOut) this.error = 'Attachment download timed out';
+        else if (error.name !== 'AbortError') this.error = error.message;
+      } finally {
+        clearTimeout(timeout);
+        if (this.downloadController === controller) {
+          this.downloading = false;
+          this.downloadController = null;
+        }
+      }
+    },
+    async goTo(attachment) {
+      const tab = window.open('about:blank', '_blank');
+      if (!tab) {
+        this.error = 'Please allow pop-ups to open PikaCore.';
+        return;
+      }
+      tab.opener = null;
+      try {
+        const actions = await attachmentService.actions(this.noteId, attachment.id, 'goto');
+        if (!actions.goToUrl) throw new Error('Attachment browser link is unavailable');
+        tab.location.href = actions.goToUrl;
+      } catch (error) {
+        tab.close();
         this.error = error.message;
       }
     }
@@ -287,6 +337,7 @@ export default {
   },
   beforeUnmount() {
     clearTimeout(this.searchTimer);
+    this.downloadController?.abort();
     this.disconnectResizeObserver();
   }
 };

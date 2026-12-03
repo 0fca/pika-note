@@ -19,7 +19,7 @@ async function json(response, message) {
 
 export default {
   async list(noteId) {
-    const response = await authFetch(`${apiBaseUrl}/notes/${encodeURIComponent(noteId)}/attachments`, {
+    const response = await authFetch(`${apiBaseUrl}/notes/${encodeURIComponent(noteId)}/attachments?metadataOnly=true`, {
       credentials: 'include',
       headers: { Accept: 'application/json' }
     });
@@ -27,9 +27,10 @@ export default {
   },
 
   async add(noteId, attachment) {
-    const response = await authFetch(`${apiBaseUrl}/notes/${encodeURIComponent(noteId)}/attachments`, {
+    const response = await authFetch(`${apiBaseUrl}/notes/${encodeURIComponent(noteId)}/attachments?metadataOnly=true`, {
       method: 'POST',
       credentials: 'include',
+      retryOnUnauthorized: false,
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json'
@@ -39,10 +40,10 @@ export default {
     return json(response, 'Failed to add attachment');
   },
 
-  async actions(noteId, attachmentId) {
+  async actions(noteId, attachmentId, purpose = 'download', signal) {
     const response = await authFetch(
-      `${apiBaseUrl}/notes/${encodeURIComponent(noteId)}/attachments/${encodeURIComponent(attachmentId)}/actions`,
-      { credentials: 'include', headers: { Accept: 'application/json' } }
+      `${apiBaseUrl}/notes/${encodeURIComponent(noteId)}/attachments/${encodeURIComponent(attachmentId)}/actions?purpose=${encodeURIComponent(purpose)}`,
+      { credentials: 'include', headers: { Accept: 'application/json' }, signal }
     );
     return json(response, 'Failed to refresh attachment links');
   }
