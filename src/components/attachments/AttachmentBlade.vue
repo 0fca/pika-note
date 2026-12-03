@@ -1,6 +1,13 @@
 <template>
   <transition name="attachment-blade">
-    <aside v-if="visible" class="attachment-blade" :class="{ pinned: pinned }" aria-label="Note attachments">
+    <aside
+      v-if="visible"
+      ref="blade"
+      class="attachment-blade"
+      :class="{ pinned: pinned }"
+      aria-label="Note attachments"
+      @scroll.passive="handleScroll"
+    >
       <header class="attachment-header">
         <div>
           <strong>Attachments</strong>
@@ -28,7 +35,7 @@
             <option value="" disabled>Category</option>
             <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
           </select>
-          <input v-model="search" placeholder="Search files" @input="loadObjects" />
+          <input v-model="search" placeholder="Search files" />
         </div>
 
         <p v-if="error" class="attachment-error" role="alert">{{ error }}</p>
@@ -78,12 +85,20 @@ export default {
       loading: false,
       uploading: false,
       error: '',
-      searchTimer: null
+      searchTimer: null,
+      page: 1,
+      pageSize: 10,
+      hasNextPage: false,
+      loadingMore: false,
+      resizeObserver: null
     };
   },
   watch: {
     visible(value) {
-      if (value) this.load();
+      if (value) {
+        this.$nextTick(() => this.observeResize());
+        this.load();
+      }
     },
     noteId() {
       if (this.visible) this.load();
@@ -93,12 +108,13 @@ export default {
         this.categories = [];
         this.categoryId = '';
         this.objects = [];
+        this.resetObjectList();
         this.loadCategories();
       }
     },
     search() {
       clearTimeout(this.searchTimer);
-      this.searchTimer = setTimeout(() => this.loadObjects(), 250);
+      this.searchTimer = setTimeout(() => this.resetObjectList(), 250);
     }
   },
   methods: {
@@ -107,6 +123,7 @@ export default {
       this.error = '';
       try {
         this.attachments = await attachmentService.list(this.noteId);
+        this.resetObjectList();
         await this.loadCategories();
       } catch (error) {
         this.error = error.message;
@@ -126,13 +143,87 @@ export default {
       if (!this.bucketId || !this.categoryId) return;
       this.loading = true;
       try {
-        const result = await storageService.objects(this.bucketId, this.categoryId, this.search);
-        this.objects = result.objects || [];
+        await this.$nextTick();
+        this.pageSize = this.calculatePageSize();
+        const result = await storageService.objects(this.bucketId, this.categoryId, {
+          page: this.page,
+          pageSize: this.pageSize,
+          search: this.search,
+          tag: this.search ? `.*${this.escapeRegex(this.search)}.*` : ''
+        });
+        this.objects = this.page === 1
+          ? (result.objects || [])
+          : [...this.objects, ...(result.objects || [])];
+        this.hasNextPage = result.pagination?.hasNextPage === true;
+        await this.$nextTick();
+        if (this.page === 1 && this.hasNextPage) {
+          this.loadMoreIfNeeded();
+        }
       } catch (error) {
         this.error = error.message;
       } finally {
         this.loading = false;
       }
+    },
+    async loadMore() {
+      if (this.loading || this.loadingMore || !this.hasNextPage) return;
+      this.loadingMore = true;
+      this.page += 1;
+      try {
+        await this.loadObjects();
+      } catch (error) {
+        this.page -= 1;
+        throw error;
+      } finally {
+        this.loadingMore = false;
+      }
+    },
+    resetObjectList() {
+      this.page = 1;
+      this.hasNextPage = false;
+      this.objects = [];
+      if (this.bucketId && this.categoryId) {
+        this.loadObjects();
+      }
+    },
+    calculatePageSize() {
+      const blade = this.$refs.blade;
+      const firstRow = blade?.querySelector('.attachment-row');
+      const rowHeight = firstRow?.getBoundingClientRect().height || 52;
+      const list = blade?.querySelector('.attachment-list');
+      const listTop = list?.getBoundingClientRect().top || 0;
+      const availableHeight = Math.max(0, window.innerHeight - listTop - 16);
+      const visibleRows = Math.max(1, Math.ceil(availableHeight / rowHeight));
+      return Math.min(100, visibleRows + 10);
+    },
+    escapeRegex(value) {
+      return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    },
+    handleScroll() {
+      const blade = this.$refs.blade;
+      if (!blade || blade.scrollTop + blade.clientHeight < blade.scrollHeight - 200) return;
+      this.loadMore();
+    },
+    loadMoreIfNeeded() {
+      const blade = this.$refs.blade;
+      if (!blade || !this.hasNextPage || this.loadingMore) return;
+      if (blade.scrollHeight <= blade.clientHeight + 200) {
+        this.loadMore();
+      }
+    },
+    observeResize() {
+      if (typeof ResizeObserver === 'undefined' || !this.$refs.blade) return;
+      this.disconnectResizeObserver();
+      this.resizeObserver = new ResizeObserver(() => {
+        if (this.visible && this.categoryId && !this.loadingMore) {
+          this.pageSize = this.calculatePageSize();
+        }
+      });
+      this.resizeObserver.observe(this.$refs.blade);
+    },
+    disconnectResizeObserver() {
+      this.resizeObserver?.disconnect();
+      this.resizeObserver = null;
     },
     async attach(object) {
       try {
@@ -170,6 +261,13 @@ export default {
         this.error = error.message;
       }
     }
+  },
+  mounted() {
+    this.observeResize();
+  },
+  beforeUnmount() {
+    clearTimeout(this.searchTimer);
+    this.disconnectResizeObserver();
   }
 };
 </script>

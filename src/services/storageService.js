@@ -25,8 +25,21 @@ export default {
     }), 'Failed to load storage categories');
   },
 
-  async objects(bucketId, categoryId, search = '') {
-    const params = new URLSearchParams({ page: '1', pageSize: '100', sort: 'name', tag: search ? `.*${search}.*` : '.*' });
+  async objects(bucketId, categoryId, {
+    page = 1,
+    pageSize = 10,
+    search = '',
+    tag = ''
+  } = {}) {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+      sort: 'name',
+      tag: tag || '.*'
+    });
+    if (search) {
+      params.set('search', search);
+    }
     return readJson(await authFetch(
       `${baseUrl}/Api/v1/Storage/Objects/${encodeURIComponent(bucketId)}/${encodeURIComponent(categoryId)}?${params}`,
       { credentials: 'include', headers: { Accept: 'application/json' } }

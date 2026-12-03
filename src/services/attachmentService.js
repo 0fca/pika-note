@@ -4,7 +4,14 @@ const apiBaseUrl = process.env.VUE_APP_API_BASE_URL || 'https://noteapi.lukas-bo
 
 async function json(response, message) {
   if (!response.ok) {
-    throw new Error(`${message} (${response.status})`);
+    let detail = '';
+    try {
+      const body = await response.json();
+      detail = body.message || body.detail || '';
+    } catch {
+      // Keep the status-only error when the server does not return JSON.
+    }
+    throw new Error(`${detail || message} (${response.status})`);
   }
   const body = await response.json();
   return body.payload ?? body;
