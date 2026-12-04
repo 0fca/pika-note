@@ -1,6 +1,7 @@
 <template>
+  <Teleport to="body">
   <transition name="discovery-fade">
-    <div v-if="currentDiscovery" class="feature-discovery-container">
+    <div v-if="currentDiscovery && targetRect" class="feature-discovery-container">
       <!-- Full screen overlay/backdrop -->
       <div class="feature-discovery-backdrop" @click="handleDismiss"></div>
       
@@ -45,6 +46,7 @@
       </div>
     </div>
   </transition>
+  </Teleport>
 </template>
 
 <script>
@@ -98,8 +100,10 @@ export default {
     popupStyle() {
       if (!this.targetRect || !this.currentDiscovery) return {};
       
-      const position = this.currentDiscovery.position || 'bottom';
-      const popupWidth = 320;
+      const position = this.windowWidth <= 600
+        ? (this.targetRect.top > this.windowHeight / 2 ? 'top' : 'bottom')
+        : (this.currentDiscovery.position || 'bottom');
+      const popupWidth = Math.min(320, this.windowWidth - 40);
       const popupMaxHeight = 300;
       
       let top = 0;
@@ -157,7 +161,7 @@ export default {
       if (left + popupWidth > this.windowWidth - 10) {
         left = this.windowWidth - popupWidth - 10;
       }
-      if (top < 10) top = 10;
+      top = Math.max(10, Math.min(top, this.windowHeight - popupMaxHeight - 10));
       
       return {
         top: `${top}px`,
@@ -187,7 +191,20 @@ export default {
             return;
           }
 
-          const target = document.querySelector(this.currentDiscovery.targetSelector);
+          const target = Array.from(document.querySelectorAll(this.currentDiscovery.targetSelector))
+            .find(element => {
+              const rect = element.getBoundingClientRect();
+              if (!rect.width || !rect.height || rect.bottom <= 0 ||
+                  rect.right <= 0 || rect.top >= window.innerHeight ||
+                  rect.left >= window.innerWidth) return false;
+
+              for (let node = element; node; node = node.parentElement) {
+                const style = window.getComputedStyle(node);
+                if (style.display === 'none' || style.visibility !== 'visible' ||
+                    Number(style.opacity) === 0) return false;
+              }
+              return true;
+            });
           if (target) {
             const rect = target.getBoundingClientRect();
             this.targetRect = {
@@ -306,7 +323,7 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: rgba(0, 0, 0, 0.7);
+  background-color: transparent;
   pointer-events: auto;
   cursor: pointer;
 }
@@ -455,11 +472,7 @@ export default {
 @media (max-width: 600px) {
   .feature-discovery-popup {
     position: fixed !important;
-    bottom: 20px !important;
-    left: 20px !important;
-    right: 20px !important;
-    top: auto !important;
-    max-width: none !important;
+    max-width: calc(100vw - 40px) !important;
   }
   
   .popup-content {
