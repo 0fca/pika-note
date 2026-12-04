@@ -231,9 +231,9 @@ export default {
       if (this.$store.getters.id && (this.$route.path === '/' || this.$route.path.startsWith('/editor'))) {
         discoveries.push({
           id: 'attachments_discovery',
-          targetSelector: '#attachment-fab-action',
+          targetSelector: '#create_floating_btn',
           title: 'PikaCore Attachments',
-          description: 'Use the link action to browse files from PikaCore and attach them to your note, or upload a new file.',
+          description: 'Open this floating action menu and select the link action to browse files from PikaCore and attach them to your note, or upload a new file.',
           position: 'left'
         });
       }
