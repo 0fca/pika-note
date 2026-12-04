@@ -77,7 +77,7 @@
       <ConfirmDialog
         :visible="!!navigationRecovery"
         :message="recoveryMessage"
-        confirm-text="Open candidate"
+        :confirm-text="navigationRecovery?.verified ? 'Open in PikaCore' : 'Open candidate'"
         @confirm="confirmNavigation"
         @cancel="cancelNavigation"
       />
@@ -139,6 +139,7 @@ export default {
     recoveryMessage() {
       const recovery = this.navigationRecovery;
       if (!recovery) return '';
+      if (recovery.verified) return `Open "${recovery.displayName}" in PikaCore?`;
       return `The saved category is no longer available. A possible match for "${recovery.displayName}" was found in "${recovery.categoryName}" (${recovery.objectName}). Its identity cannot be verified from this saved attachment. Open it? This only fixes navigation, not the saved attachment.`;
     }
   },
@@ -477,12 +478,13 @@ export default {
     },
     async goTo(attachment) {
       this.cancelNavigation();
-      const tab = window.open('about:blank', '_blank');
-      if (!tab) {
+      const knownCategory = this.categories.some(category => category.id === attachment.categoryId);
+      const tab = knownCategory ? window.open('about:blank', '_blank') : null;
+      if (knownCategory && !tab) {
         this.error = 'Please allow pop-ups to open PikaCore.';
         return;
       }
-      tab.opener = null;
+      if (tab) tab.opener = null;
       const controller = new AbortController();
       const noteId = this.noteId;
       const bucketId = attachment.bucketId || this.bucketId;
@@ -502,6 +504,8 @@ export default {
         if (controller.signal.aborted) return;
         url.searchParams.set('search', attachment.displayName);
         if (result.status === 'candidate') {
+          tab?.close();
+          this.navigationTab = null;
           const { category, object, info } = result.candidate;
           categoryKeys.forEach(key => url.searchParams.delete(key));
           url.searchParams.set('categoryId', category.id);
@@ -516,10 +520,17 @@ export default {
         }
         categoryKeys.forEach(key => url.searchParams.delete(key));
         url.searchParams.set('categoryId', result.categoryId);
+        if (!tab) {
+          this.navigationRecovery = {
+            url: url.href, displayName: attachment.displayName, verified: true,
+            noteId, bucketId: this.bucketId
+          };
+          return;
+        }
         tab.location.href = url.href;
         this.navigationTab = null;
       } catch (error) {
-        tab.close();
+        tab?.close();
         if (!controller.signal.aborted) this.error = error.message;
       } finally {
         if (this.navigationController === controller && !this.navigationRecovery) {
@@ -535,10 +546,12 @@ export default {
         this.cancelNavigation();
         return;
       }
-      if (this.navigationTab && !this.navigationTab.closed) {
-        this.navigationTab.location.href = recovery.url;
-        this.navigationTab = null;
+      const tab = window.open(recovery.url, '_blank');
+      if (!tab) {
+        this.error = 'Please allow pop-ups to open PikaCore.';
+        return;
       }
+      tab.opener = null;
       this.cancelNavigation();
     }
   },

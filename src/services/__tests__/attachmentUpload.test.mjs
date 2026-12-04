@@ -347,11 +347,15 @@ test('refreshing categories after upload restarts the browser at its first page'
 
 test('Go to filters PikaCore by filename and preserves the existing destination parameters', async () => {
   const tab = { location: {}, opener: {}, close() { this.closed = true; } };
+  let opened = 0;
   const { view } = bladeState({
     actions: async () => ({ goToUrl: 'https://core.test/Storage?bucketId=bucket&categoryId=real-category&search=old#browser' }),
-    browserWindow: { open: () => tab }
+    browserWindow: { open: () => { opened++; return tab; } }
   });
-  await view.goTo({ id: 'attachment', displayName: 'report & notes #1.txt' });
+  view.categories = [{ id: 'real-category' }];
+  const pending = view.goTo({ id: 'attachment', categoryId: 'real-category', displayName: 'report & notes #1.txt' });
+  assert.equal(opened, 1);
+  await pending;
   const url = new URL(tab.location.href);
   assert.equal(url.searchParams.get('search'), 'report & notes #1.txt');
   assert.equal(url.searchParams.get('bucketId'), 'bucket');
@@ -362,15 +366,18 @@ test('Go to filters PikaCore by filename and preserves the existing destination 
 
 test('legacy Go to requires confirmation before substituting the candidate category', async () => {
   const tab = { location: {}, close() { this.closed = true; } };
+  const opened = [];
   const { view } = bladeState({
     actions: async () => ({ goToUrl: 'https://core.test/?bucketId=bucket&CategoryId=command-id&tag=keep#files' }),
-    browserWindow: { open: () => tab }
+    browserWindow: { open: (...args) => { opened.push(args); return tab; } }
   });
   await view.goTo({ id: 'old', displayName: file.name, categoryId: 'command-id', size: file.size });
   assert.equal(tab.location.href, undefined);
+  assert.equal(opened.length, 0);
   assert.ok(view.navigationRecovery);
   view.confirmNavigation();
-  const url = new URL(tab.location.href);
+  assert.equal(opened.length, 1);
+  const url = new URL(opened[0][0]);
   assert.equal(url.searchParams.get('categoryId'), 'real-category');
   assert.equal(url.searchParams.has('CategoryId'), false);
   assert.equal(url.searchParams.get('tag'), 'keep');
@@ -379,31 +386,31 @@ test('legacy Go to requires confirmation before substituting the candidate categ
   assert.equal(tab.closed, undefined);
 });
 
-test('ambiguous and incomplete legacy matches close the blank tab without guessing', async () => {
+test('ambiguous and incomplete legacy matches never open a blank tab', async () => {
   for (const status of ['ambiguous', 'incomplete', 'pending']) {
     const tab = { location: {}, close() { this.closed = true; } };
     const { view } = bladeState({
       actions: async () => ({ goToUrl: 'https://core.test/?categoryId=command-id' }),
-      browserWindow: { open: () => tab },
+      browserWindow: { open: () => { assert.fail('must not open a tab'); } },
       resolveNavigation: async () => ({ status })
     });
     await view.goTo({ id: 'old', displayName: file.name });
     assert.match(view.error, /could not be identified unambiguously/);
-    assert.equal(tab.closed, true);
+    assert.equal(tab.closed, undefined);
     assert.equal(tab.location.href, undefined);
   }
 });
 
-test('cancelling recovery or changing note closes the temporary tab and prevents stale navigation', async () => {
+test('cancelling recovery or changing note never opens a tab', async () => {
   const tab = { location: {}, close() { this.closed = true; } };
   const { view } = bladeState({
     actions: async () => ({ goToUrl: 'https://core.test/?categoryId=command-id' }),
-    browserWindow: { open: () => tab }
+    browserWindow: { open: () => { assert.fail('must not open a tab'); } }
   });
   await view.goTo({ id: 'old', displayName: file.name });
   view.noteId = 'different';
   view.confirmNavigation();
-  assert.equal(tab.closed, true);
+  assert.equal(tab.closed, undefined);
   assert.equal(tab.location.href, undefined);
   assert.equal(view.navigationRecovery, null);
 });
@@ -415,13 +422,45 @@ test('closing the blade during a Go to lookup closes its tab and ignores the lat
     actions: () => new Promise(resolve => { finish = resolve; }),
     browserWindow: { open: () => tab }
   });
-  const lookup = view.goTo({ id: 'old', displayName: file.name });
+  view.categories = [{ id: 'real-category' }];
+  const lookup = view.goTo({ id: 'old', categoryId: 'real-category', displayName: file.name });
   view.cancelAttachmentWork();
   finish({ goToUrl: 'https://core.test/?categoryId=real-category' });
   await lookup;
   assert.equal(tab.closed, true);
   assert.equal(tab.location.href, undefined);
   assert.equal(view.navigationRecovery, null);
+});
+
+test('a blocked confirmation popup keeps recovery available for Retry', async () => {
+  let blocked = true;
+  const tab = {};
+  const { view } = bladeState({
+    actions: async () => ({ goToUrl: 'https://core.test/?categoryId=command-id' }),
+    browserWindow: { open: () => blocked ? null : tab }
+  });
+  await view.goTo({ id: 'old', displayName: file.name });
+  view.confirmNavigation();
+  assert.match(view.error, /allow pop-ups/);
+  assert.ok(view.navigationRecovery);
+  blocked = false;
+  view.confirmNavigation();
+  assert.equal(tab.opener, null);
+  assert.equal(view.navigationRecovery, null);
+});
+
+test('a valid category not yet loaded locally opens only after explicit confirmation', async () => {
+  const opened = [];
+  const { view } = bladeState({
+    actions: async () => ({ goToUrl: 'https://core.test/?categoryId=real-category' }),
+    browserWindow: { open: url => { opened.push(url); return {}; } }
+  });
+  await view.goTo({ id: 'existing', categoryId: 'real-category', displayName: file.name });
+  assert.equal(opened.length, 0);
+  assert.equal(view.navigationRecovery.verified, true);
+  view.confirmNavigation();
+  assert.equal(opened.length, 1);
+  assert.equal(new URL(opened[0]).searchParams.get('search'), file.name);
 });
 
 test('pending storage helpers preserve a record after an uncertain attachment response', async () => {
