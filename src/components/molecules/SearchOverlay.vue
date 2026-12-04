@@ -1,7 +1,7 @@
 <template>
   <transition name="search-overlay">
     <div v-if="visible" class="search-overlay-backdrop" @click.self="close">
-      <div class="search-overlay-panel">
+      <div id="note-search-palette" class="search-overlay-panel" role="dialog" aria-modal="true" :aria-label="$t('common.search')">
         <span v-if="connectionStatus" class="connection-status-label">{{ connectionStatus }}</span>
         <div class="search-input-wrapper">
           <span class="material-symbols-outlined search-icon">search</span>

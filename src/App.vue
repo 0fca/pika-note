@@ -14,7 +14,7 @@
                 <span class="material-symbols-outlined">menu</span>
               </button>
             </div>
-            <div class="nav-center">
+            <div id="navbar-search" class="nav-center">
             </div>
             <div class="nav-right">
               <ul class="nav-actions hide-on-med-and-down">
@@ -390,7 +390,9 @@ nav .material-symbols-outlined {
 
 /* Nav flexbox layout */
 .nav-flex {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 480px) minmax(0, 1fr);
+  gap: 24px;
   align-items: center;
   height: 64px;
   padding: 0 16px;
@@ -437,12 +439,11 @@ nav .material-symbols-outlined {
 }
 
 .nav-center {
-  flex: 1;
   min-width: 0;
-  text-align: center;
 }
 
 .nav-right {
+  justify-self: end;
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -496,6 +497,16 @@ nav .material-symbols-outlined {
 }
 
 @media (max-width: 992px) {
+  .nav-flex {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .nav-right {
+    display: none;
+  }
+
   .hide-on-med-and-down {
     display: none !important;
   }

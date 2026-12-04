@@ -1,5 +1,24 @@
 <template>
   <div>
+    <Teleport to="#navbar-search">
+      <div v-if="$store.getters.loggedIn" class="navbar-search">
+        <span class="material-symbols-outlined" aria-hidden="true">search</span>
+        <input
+          type="search"
+          readonly
+          :placeholder="$t('workspace.search')"
+          :aria-label="$t('workspace.search')"
+          aria-haspopup="dialog"
+          aria-controls="note-search-palette"
+          :aria-expanded="showSearchOverlay"
+          aria-keyshortcuts="Control+k Meta+k"
+          @focus="openSearch"
+          @click="openSearch"
+          @keydown.enter.prevent="openSearch"
+        />
+        <kbd aria-hidden="true">Ctrl+K</kbd>
+      </div>
+    </Teleport>
     <!-- Edge Swipe Zone - mobile only, active when drawer is closed -->
     <div 
       v-if="!isDrawerOpen"
@@ -91,10 +110,8 @@
         
         <!-- Notes Controls -->
         <div class="drawer-notes-controls" v-if="this.$store.getters.loggedIn">
+          <span v-if="overallCount !== null" class="notes-count">{{ $t('workspace.notesCount', { count: overallCount }) }}</span>
           <OrderSwitch @order-change="reloadOnOrderChange"/>
-          <button class="btn-action search-btn" :aria-label="$t('workspace.search')" @click="openSearch">
-            <span class="material-symbols-outlined">search</span>
-          </button>
         </div>
         
         <!-- Notes List with Infinite Scroll -->
@@ -169,10 +186,8 @@
             />
           </div>
           <div class="list-controls">
+            <span v-if="overallCount !== null" class="notes-count">{{ $t('workspace.notesCount', { count: overallCount }) }}</span>
             <OrderSwitch @order-change="reloadOnOrderChange"/>
-            <button class="btn-action search-btn" :aria-label="$t('workspace.search')" @click="openSearch">
-              <span class="material-symbols-outlined">search</span>
-            </button>
           </div>
         </div>
 
@@ -404,6 +419,7 @@ export default {
   },
   mounted: function () {
     window.addEventListener('keydown', this.handlePrintShortcut, true);
+    window.addEventListener('keydown', this.handleSearchShortcut, true);
     window.addEventListener(USER_ACTIVITY_EVENT_NAME, this.onExternalActivity);
     this.loggedIn = this.$store.getters.loggedIn;
     const routeId = this.routeNoteId;
@@ -467,6 +483,7 @@ export default {
   beforeUnmount() {
     if (this.bootStrategy) this.bootStrategy.cancelled = true;
     window.removeEventListener('keydown', this.handlePrintShortcut, true);
+    window.removeEventListener('keydown', this.handleSearchShortcut, true);
     window.removeEventListener(USER_ACTIVITY_EVENT_NAME, this.onExternalActivity);
     this.clearInactivityAutoClose();
     // Clear infinite loader timer
@@ -479,7 +496,7 @@ export default {
       notes: [],
       buckets: [],
       orderString: "ASC",
-      overallCount: localStorage.overallCount,
+      overallCount: null,
       loaded: false,
       error: false,
       actuallyLoaded: 0,
@@ -529,6 +546,14 @@ export default {
     }
   },
   methods: {
+    handleSearchShortcut(event) {
+      if (!this.$store.getters.loggedIn || event.defaultPrevented || event.isComposing
+          || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey
+          || event.key?.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) this.openSearch();
+    },
     handlePrintShortcut(event) {
       captureEditorPrint(event, this.showEditor && !this.showSearchOverlay, this.openPdfExport);
     },
@@ -633,6 +658,7 @@ export default {
       this.scheduleInactivityAutoClose();
     },
     loadNotes() {
+      this.overallCount = null;
       this.$store.commit({type: 'setLoadingError', loadingError: ''});
       this.$store.commit({type: 'setNotesLoading', notesLoading: true});
       const order = this.$store.getters.order;
@@ -731,6 +757,7 @@ export default {
     },
     onDataReceived: function (data) {
       this.notes = data.payload;
+      this.overallCount = Number.isSafeInteger(data.totalCount) && data.totalCount >= 0 ? data.totalCount : null;
       this.loaded = true;
       this.actuallyLoaded = this.notes.length;
     },
@@ -1147,6 +1174,8 @@ export default {
       clearAllNoteCache();
     },
     openSearch() {
+      if (!this.$store.getters.loggedIn) return;
+      this.closeDrawer();
       this.showSearchOverlay = true;
     },
     closeSearch() {
@@ -1227,6 +1256,7 @@ export default {
 
 .list-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-sm);
   justify-content: space-between;
   align-items: center;
@@ -1411,9 +1441,17 @@ export default {
 /* Notes Controls in Drawer */
 .drawer-notes-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-sm);
   align-items: center;
   padding: var(--spacing-sm) var(--spacing-md);
+}
+
+.notes-count {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
 }
 
 /* Notes List in Drawer */
@@ -1428,13 +1466,75 @@ export default {
    Shared Styles (sidebar + drawer)
    ========================================================================== */
 
-.search-btn {
-  min-width: auto;
+.navbar-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 40px;
+  color: var(--color-nav-text);
 }
 
-.search-btn:hover {
-  background: whitesmoke !important;
-  color: var(--color-primary) !important;
+.navbar-search input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 88px 0 40px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  line-height: normal;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.navbar-search input::placeholder {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.navbar-search input:hover,
+.navbar-search input:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.navbar-search input:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.navbar-search .material-symbols-outlined,
+.navbar-search kbd {
+  position: absolute;
+  pointer-events: none;
+  line-height: normal;
+}
+
+.navbar-search .material-symbols-outlined {
+  left: 12px;
+  font-size: 20px;
+}
+
+.navbar-search kbd {
+  right: 12px;
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+@media (max-width: 992px) {
+  .navbar-search input {
+    padding-right: 12px;
+  }
+
+  .navbar-search kbd {
+    display: none;
+  }
 }
 
 /* Create New Note Card */
