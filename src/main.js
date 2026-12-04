@@ -100,6 +100,7 @@ const store = createStore({
       bucketUuid: initialBucketState.bucketUuid,
       lastSavedAt: null,
       isSaving: false,
+      editorHasUnsavedChanges: false,
       errorLoadingNote: false,
       updateLock: false,
       autoSaveJobId: 0,
@@ -121,6 +122,9 @@ const store = createStore({
     }
   },
   mutations: {
+    setEditorHasUnsavedChanges(state, value) {
+      state.editorHasUnsavedChanges = value;
+    },
     setAttachmentCount(state, payload) {
       if (payload.noteId !== state.id) return;
       state.attachmentNoteId = payload.noteId;

@@ -2,7 +2,7 @@
   <div class="empty-editor-state">
     <!-- Desktop view -->
     <div v-if="!isTouchScreen" class="empty-desktop">
-      <img src="@/assets/pika_note.png" alt="Pika Note mascot" class="mascot-image" />
+      <img src="@/assets/pika_note.png" width="1024" height="1024" loading="eager" decoding="async" fetchpriority="low" alt="Pika Note mascot" class="mascot-image" />
       <p class="empty-description">To start, click <strong>Create New Note</strong> for a new one, or choose an existing one from the list.</p>
     </div>
     <!-- Mobile view -->
@@ -48,6 +48,7 @@ export default {
 .mascot-image {
   max-width: 280px;
   width: 100%;
+  height: auto;
   opacity: 0.9;
 }
 

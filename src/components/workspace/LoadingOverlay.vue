@@ -2,7 +2,7 @@
   <transition name="overlay-fade">
     <div v-if="visible" class="overlay-backdrop">
       <div class="overlay-card">
-        <img src="@/assets/pikacloud_note.svg" alt="Pika Note logo" class="overlay-logo" />
+        <img src="@/assets/pikacloud_note.svg" width="1010" height="250" loading="eager" decoding="async" fetchpriority="high" alt="Pika Note logo" class="overlay-logo" />
 
         <div class="overlay-body">
           <div v-if="errorMessage" class="loader loader-error" role="status" aria-live="polite">
