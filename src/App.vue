@@ -1,5 +1,5 @@
 <template>
-  <div class="fullscreen-container">
+  <div class="fullscreen-container" :style="{ '--status-bar-height': `${statusBarHeight}px` }">
     <div class="navbar-fixed">
       <nav class="z-depth-0">
         <div class="nav-wrapper whitesmoke">
@@ -66,7 +66,7 @@
       <router-view></router-view>
     </div>
 
-    <footer class="stats-footer" v-if="$store.getters.loggedIn && ($store.getters.id !== '' || $store.getters.count > 0)">
+    <footer ref="statusBar" class="stats-footer" v-if="statsFooterVisible">
       <div class="stats-grid">
         <!-- Top Left: Last Update -->
         <div class="stats-item">
@@ -84,6 +84,20 @@
         <!-- Top Right: Character Counter -->
         <div class="stats-item">
           <small><strong>Characters:</strong> {{ $store.getters.count }}</small>
+        </div>
+
+        <div class="stats-item">
+          <button
+            type="button"
+            class="stats-attachments"
+            :disabled="!$store.getters.id"
+            :aria-expanded="$store.getters.attachmentBladeOpen"
+            aria-controls="note-attachments"
+            @click="openAttachments"
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">attach_file</span>
+            <span>{{ $store.getters.attachmentCount }} {{ $store.getters.attachmentCount === 1 ? 'attachment' : 'attachments' }}</span>
+          </button>
         </div>
         
         <!-- Bottom Left: Auto-save Status -->
@@ -143,6 +157,9 @@ export default {
     ToastContainer
   },
   computed: {
+    statsFooterVisible() {
+      return this.$store.getters.loggedIn && (this.$store.getters.id !== '' || this.$store.getters.count > 0);
+    },
     title: {
       get(){
         return this.$store.getters.name;
@@ -211,6 +228,16 @@ export default {
         }
       ];
 
+      if (this.$store.getters.id && (this.$route.path === '/' || this.$route.path.startsWith('/editor'))) {
+        discoveries.push({
+          id: 'attachments_discovery',
+          targetSelector: '#attachment-fab-action',
+          title: 'PikaCore Attachments',
+          description: 'Use the link action to browse files from PikaCore and attach them to your note, or upload a new file.',
+          position: 'left'
+        });
+      }
+
       if (this.$store.getters.editorTabs.length > 0) {
         discoveries.push({
           id: 'tabs_discovery',
@@ -235,6 +262,24 @@ export default {
     }
   },
   methods: {
+    async openAttachments() {
+      this.$store.commit({ type: 'setAttachmentBladeOpen', open: true });
+      if (!['index', 'editor', 'new-editor'].includes(this.$route.name)) {
+        await this.$router.push({ name: 'editor', params: { id: this.$store.getters.id } });
+      }
+      await this.$nextTick();
+      document.getElementById('note-attachments')?.scrollTo({ top: 0 });
+    },
+    observeStatusBar() {
+      this.statusBarObserver?.disconnect();
+      const footer = this.$refs.statusBar;
+      this.statusBarHeight = footer?.getBoundingClientRect().height || 0;
+      if (!footer || typeof ResizeObserver === 'undefined') return;
+      this.statusBarObserver = new ResizeObserver(() => {
+        this.statusBarHeight = footer.getBoundingClientRect().height;
+      });
+      this.statusBarObserver.observe(footer);
+    },
     toggleDrawer() {
       this.$store.commit({type: 'setDrawerOpen', drawerOpen: !this.$store.getters.drawerOpen});
     },
@@ -270,6 +315,8 @@ export default {
   },
   data(){
     return {
+      statusBarHeight: 0,
+      statusBarObserver: null,
       isTouchScreen: MobileDetectService.isTouchScreen(),
       name: this.$store.getters.name,
       loginUrl: process.env.VUE_APP_LOGIN_URL || 'https://core.lukas-bownik.net/login',
@@ -277,6 +324,9 @@ export default {
     }
   },
   watch: {
+    statsFooterVisible() {
+      this.$nextTick(() => this.observeStatusBar());
+    },
     workspaceLoaded(newVal) {
       // When workspace is loaded, check for unseen discoveries
       if (newVal) {
@@ -294,6 +344,7 @@ export default {
     }
   },
   mounted: async function() {
+    this.observeStatusBar();
     clearStaleNoteCache();
     // Check for unseen discoveries on mount
     this.checkForUnseenDiscoveries();
@@ -312,6 +363,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this.statusBarObserver?.disconnect();
   }
 }
 </script>

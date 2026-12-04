@@ -76,6 +76,10 @@
             <div class="search-spinner"></div>
             <span>Searching...</span>
           </div>
+          <div v-else-if="searchError" class="search-status" role="alert">
+            <span class="material-symbols-outlined">error</span>
+            <span>{{ searchError }}</span>
+          </div>
           <div v-else-if="query && results.length === 0 && searched" class="search-status">
             <span class="material-symbols-outlined">search_off</span>
             <span>No notes found</span>
@@ -124,6 +128,8 @@ export default {
       results: [],
       loading: false,
       searched: false,
+      searchError: '',
+      searchRequestId: 0,
       debounceTimer: null,
       noteService: new NoteService(),
       useAiSearch: false,
@@ -152,9 +158,12 @@ export default {
           this.loadTools();
         }
       } else {
+        this.searchRequestId++;
+        this.loading = false;
         this.query = '';
         this.results = [];
         this.searched = false;
+        this.searchError = '';
         this.aiResponseText = '';
         this.aiThinkingText = '';
         this.aiIsThinking = false;
@@ -172,9 +181,13 @@ export default {
     onInput() {
       if (this.useAiSearch) return;
       clearTimeout(this.debounceTimer);
+      this.searchRequestId++;
+      this.loading = false;
+      this.searchError = '';
       if (!this.query.trim()) {
         this.results = [];
         this.searched = false;
+        this.searchError = '';
         return;
       }
       this.debounceTimer = setTimeout(() => {
@@ -187,6 +200,8 @@ export default {
       }
     },
     onAiToggle() {
+      this.searchRequestId++;
+      this.loading = false;
       this.results = [];
       this.searched = false;
       this.aiResponseText = '';
@@ -297,21 +312,30 @@ export default {
     },
     async search() {
       if (!this.query.trim() || !this.bucketId) return;
+      const requestId = ++this.searchRequestId;
       this.loading = true;
+      this.searchError = '';
       try {
-        this.results = await this.noteService.searchNotes(this.bucketId, this.query.trim());
+        const results = await this.noteService.searchNotes(this.bucketId, this.query.trim());
+        if (requestId !== this.searchRequestId) return;
+        this.results = results;
         this.searched = true;
       } catch {
+        if (requestId !== this.searchRequestId) return;
         this.results = [];
-        this.searched = true;
+        this.searched = false;
+        this.searchError = 'Search failed. Check your connection or permissions.';
       } finally {
-        this.loading = false;
+        if (requestId === this.searchRequestId) this.loading = false;
       }
     },
     clearQuery() {
+      this.searchRequestId++;
+      this.loading = false;
       this.query = '';
       this.results = [];
       this.searched = false;
+      this.searchError = '';
       this.aiResponseText = '';
       this.aiThinkingText = '';
       this.aiIsThinking = false;

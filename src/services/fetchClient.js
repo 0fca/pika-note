@@ -4,7 +4,7 @@ let refreshTokenInvalid = false
 let refreshPromise = null
 const MAX_REQUEST_ATTEMPTS = 3
 const BASE_RETRY_DELAY_MS = 750
-const refreshableStatuses = new Set([401, 403])
+const refreshableStatuses = new Set([401])
 const retryableStatuses = new Set([400, 401, 403, 422, 500, 502])
 const USER_ACTIVITY_EVENT_NAME = 'pika-note:activity'
 
@@ -54,9 +54,13 @@ async function tryRefreshToken() {
 
 export async function authFetch(input, init) {
   const retryOnAnyFailure = init?.retryOnAnyFailure === true
+  const retryOnUnauthorized = init?.retryOnUnauthorized !== false
   const requestInit = { ...(init || {}) }
+  const method = (requestInit.method || 'GET').toUpperCase()
+  const canRetryRequest = method === 'GET' || method === 'HEAD'
 
   delete requestInit.retryOnAnyFailure
+  delete requestInit.retryOnUnauthorized
 
   for (let attempt = 1; attempt <= MAX_REQUEST_ATTEMPTS; attempt++) {
     try {
@@ -71,17 +75,18 @@ export async function authFetch(input, init) {
       if (refreshableStatuses.has(response.status) && canRetry) {
         const refreshed = await tryRefreshToken()
         if (refreshed) {
+          if (!retryOnUnauthorized) return response
           await waitForRetry(attempt)
           continue
         }
         return response
-      } else if ((retryOnAnyFailure || retryableStatuses.has(response.status)) && canRetry) {
+      } else if (canRetryRequest && (retryOnAnyFailure || retryableStatuses.has(response.status)) && canRetry) {
         await waitForRetry(attempt)
       }
 
       return response
     } catch (error) {
-      if (attempt === MAX_REQUEST_ATTEMPTS) {
+      if (error.name === 'AbortError' || !canRetryRequest || attempt === MAX_REQUEST_ATTEMPTS) {
         throw error
       }
       await waitForRetry(attempt)

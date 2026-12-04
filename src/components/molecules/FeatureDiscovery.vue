@@ -69,7 +69,8 @@ export default {
       windowWidth: window.innerWidth,
       windowHeight: window.innerHeight,
       popupOffset: 20, // Distance from target element
-      updateRectInterval: null
+      updateRectInterval: null,
+      measurementFrame: null
     };
   },
   computed: {
@@ -167,17 +168,42 @@ export default {
   },
   methods: {
     updateTargetRect() {
+      if (this.measurementFrame) {
+        cancelAnimationFrame(this.measurementFrame);
+      }
+
       if (!this.currentDiscovery) {
         this.targetRect = null;
         return;
       }
-      
-      const target = document.querySelector(this.currentDiscovery.targetSelector);
-      if (target) {
-        this.targetRect = target.getBoundingClientRect();
-      } else {
-        this.targetRect = null;
-      }
+
+      // Wait for the current layout pass to finish before measuring. This is
+      // important when fonts or workspace content change the target position.
+      this.measurementFrame = requestAnimationFrame(() => {
+        this.measurementFrame = requestAnimationFrame(() => {
+          if (!this.currentDiscovery) {
+            this.targetRect = null;
+            this.measurementFrame = null;
+            return;
+          }
+
+          const target = document.querySelector(this.currentDiscovery.targetSelector);
+          if (target) {
+            const rect = target.getBoundingClientRect();
+            this.targetRect = {
+              top: rect.top,
+              left: rect.left,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height
+            };
+          } else {
+            this.targetRect = null;
+          }
+          this.measurementFrame = null;
+        });
+      });
     },
     handleNext() {
       if (this.currentDiscovery) {
@@ -190,6 +216,7 @@ export default {
         this.$emit('complete');
       } else {
         // Move to next discovery
+        this.targetRect = null;
         this.currentIndex++;
         this.$nextTick(() => {
           this.updateTargetRect();
@@ -208,11 +235,24 @@ export default {
       this.windowWidth = window.innerWidth;
       this.windowHeight = window.innerHeight;
       this.updateTargetRect();
+    },
+    handleScroll() {
+      this.updateTargetRect();
+    },
+    updateAfterFontsLoad() {
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          if (this.currentDiscovery) {
+            this.updateTargetRect();
+          }
+        });
+      }
     }
   },
   mounted() {
     if (this.currentDiscovery) {
       this.updateTargetRect();
+      this.updateAfterFontsLoad();
       
       // Update target rect periodically in case the element moves or appears
       // Using 250ms interval to balance responsiveness with CPU usage
@@ -222,18 +262,25 @@ export default {
       
       // Update on window resize
       window.addEventListener('resize', this.handleResize);
+      window.addEventListener('scroll', this.handleScroll, true);
     }
   },
   beforeUnmount() {
     if (this.updateRectInterval) {
       clearInterval(this.updateRectInterval);
     }
+    if (this.measurementFrame) {
+      cancelAnimationFrame(this.measurementFrame);
+    }
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('scroll', this.handleScroll, true);
   },
   watch: {
     currentDiscovery() {
       if (this.currentDiscovery) {
+        this.targetRect = null;
         this.updateTargetRect();
+        this.updateAfterFontsLoad();
       }
     }
   }
@@ -266,19 +313,19 @@ export default {
 
 /* Spotlight effect - highlights the target element */
 .feature-discovery-spotlight {
-  position: absolute;
+  position: fixed;
   border-radius: 8px;
   box-shadow: 
     0 0 0 4px rgba(255, 255, 255, 0.3),
     0 0 0 9999px rgba(0, 0, 0, 0.7);
   pointer-events: none;
-  transition: all 0.3s ease;
+  transition: opacity 0.3s ease;
   z-index: 10000;
 }
 
 /* Discovery popup */
 .feature-discovery-popup {
-  position: absolute;
+  position: fixed;
   background: white;
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);

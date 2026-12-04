@@ -241,14 +241,22 @@
           :key="editorInstanceKey"
           ref="editor"
           @note-saved="onNoteSaved"
+          @open-attachments="attachmentBladeOpen = true"
         />
         <SheetEditor
           v-else-if="showEditor"
           :key="editorInstanceKey"
           ref="sheetEditor"
           @note-saved="onNoteSaved"
+          @open-attachments="attachmentBladeOpen = true"
         />
       </main>
+      <AttachmentBlade
+        :visible="attachmentBladeOpen"
+        :note-id="this.$store.getters.id"
+        :bucket-id="bucketId"
+        @close="attachmentBladeOpen = false"
+      />
     </div>
 
     <SearchOverlay
@@ -284,12 +292,13 @@ import Select from '../molecules/Select.vue';
 import OrderSwitch from '../molecules/OrderSwitch.vue';
 import SearchOverlay from '../molecules/SearchOverlay.vue';
 import InfiniteScrollLoader from '../molecules/InfiniteScrollLoader.vue';
+import AttachmentBlade from '../attachments/AttachmentBlade.vue';
 import { toastService } from '@/services/toastService';
 import packageJson from '/package.json';
 import UnauthorizedException from "../exceptions/UnauthorizedException";
 import { resolveNoteType } from '@/services/noteContentService';
 import { createBootStrategy } from '@/services/bootStrategy';
-import { clearAllNoteCache, clearNoteCache } from '@/services/noteCacheService';
+import { clearAllNoteCache, clearNoteCache, getCachedNote } from '@/services/noteCacheService';
 
 const pageSize = 15;
 const NEW_NOTE_TAB_ID = '__new_note__';
@@ -313,9 +322,18 @@ export default {
     Info,
     OrderSwitch,
     SearchOverlay,
-    InfiniteScrollLoader
+    InfiniteScrollLoader,
+    AttachmentBlade
   },
   computed: {
+    attachmentBladeOpen: {
+      get() {
+        return this.$store.getters.attachmentBladeOpen;
+      },
+      set(open) {
+        this.$store.commit({ type: 'setAttachmentBladeOpen', open });
+      }
+    },
     order: {
       get() {
         return this.$store.getters.order;
@@ -1004,8 +1022,16 @@ export default {
         }
         return;
       }
+
+      const tab = this.$store.getters.editorTabs.find(editorTab => editorTab.id === tabId);
+      const cachedNote = tab?.pinned ? getCachedNote(tabId) : null;
+      this.$store.commit({type: 'clearPrefetchedNote'});
+      if (cachedNote) {
+        this.$store.commit({type: 'setPrefetchedNote', note: cachedNote});
+      }
+
       // Load the note for the selected tab
-      const note = this.notes.find(n => n.id === tabId);
+      const note = cachedNote || this.notes.find(n => n.id === tabId);
       if (note) {
         this.$store.commit({type: 'updateId', id: note.id});
         this.$store.commit({type: 'updateNoteType', noteType: resolveNoteType(note)});
