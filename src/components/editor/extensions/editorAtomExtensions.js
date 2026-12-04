@@ -1,9 +1,9 @@
 export function createEditorAtomExtensions(MediumEditor, getAdapter) {
   const extensions = {};
-  for (const [name, title] of [
-    ['pikaCheckbox', 'Checkbox'],
-    ['pikaChecklist', 'Checklist'],
-    ['pikaMask', 'Mask/Unmask']
+  for (const [name, title, icon] of [
+    ['pikaCheckbox', 'Checkbox', 'check_box'],
+    ['pikaChecklist', 'Checklist', 'checklist'],
+    ['pikaMask', 'Mask/Unmask', 'password']
   ]) {
     const action = { pikaCheckbox: 'checkbox', pikaChecklist: 'checklist', pikaMask: 'mask' }[name];
     const Button = MediumEditor.Extension.extend({
@@ -12,8 +12,13 @@ export function createEditorAtomExtensions(MediumEditor, getAdapter) {
         this.button = this.document.createElement('button');
         this.button.type = 'button';
         this.button.className = 'medium-editor-action pika-atom-action';
-        this.button.textContent = title;
+        const symbol = this.document.createElement('span');
+        symbol.className = 'material-symbols-outlined';
+        symbol.textContent = icon;
+        symbol.setAttribute('aria-hidden', 'true');
+        this.button.appendChild(symbol);
         this.button.setAttribute('aria-label', title);
+        this.button.title = title;
         this.on(this.button, 'pointerdown', event => {
           getAdapter()?.rememberSelection();
           event.preventDefault();

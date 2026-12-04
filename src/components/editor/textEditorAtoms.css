@@ -7,13 +7,23 @@
 }
 
 .pika-text-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
-  padding: 6px 12px;
-  background: var(--color-background);
+  padding: 6px;
+  background: transparent;
   color: var(--color-text);
-  border: 1px solid var(--color-border);
+  border: 0;
+  box-shadow: none;
   border-radius: var(--radius-md, 6px);
   cursor: pointer;
+}
+
+.pika-text-actions button:hover,
+.pika-text-actions button:focus {
+  background: transparent;
 }
 
 .pika-text-actions button:disabled {
@@ -85,8 +95,16 @@
   max-width: calc(100vw - 16px);
 }
 
-.medium-editor-toolbar .pika-atom-action {
+.medium-editor-toolbar li button.pika-atom-action {
   min-height: 44px;
   width: auto;
   font: inherit;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+}
+
+.medium-editor-toolbar li button.pika-atom-action:hover,
+.medium-editor-toolbar li button.pika-atom-action:focus {
+  background: transparent !important;
 }

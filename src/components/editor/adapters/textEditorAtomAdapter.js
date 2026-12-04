@@ -15,7 +15,10 @@ const BLOCK = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,div';
 const CONTAINER = `${S.checkbox},${S.item}`;
 const selectionElement = node => node?.nodeType === 1 ? node : node?.parentElement;
 
-export function createTextEditorAtomAdapter({ root, onChange, onSelection = () => {}, explain = () => {} }) {
+export function createTextEditorAtomAdapter({
+  root, onChange, onSelection = () => {}, explain = () => {},
+  onContentReplaced = () => {}
+}) {
   const document = root.ownerDocument;
   const islands = new Map();
   const undo = [];
@@ -392,6 +395,7 @@ export function createTextEditorAtomAdapter({ root, onChange, onSelection = () =
     }
     hydrate();
     restoring = false;
+    onContentReplaced();
     onSelection();
   }
 

@@ -88,10 +88,13 @@
         :key="action.name"
         type="button"
         :disabled="!atomStatuses[action.name]?.enabled"
+        :aria-label="action.label"
         :title="atomStatuses[action.name]?.reason || action.label"
         @pointerdown="preserveAtomSelection"
         @click="atomAdapter?.action(action.name)"
-      >{{ action.label }}</button>
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">{{ action.icon }}</span>
+      </button>
       <span class="pika-text-action-help">Select text in one paragraph for Checkbox, or one line for Mask; select paragraphs for Checklist. Masking is visual only.</span>
     </div>
     <div class="row background">
@@ -253,9 +256,9 @@ export default {
       atomAdapter: null,
       atomStatuses: {},
       textAtomActions: [
-        { name: 'checkbox', label: 'Checkbox' },
-        { name: 'checklist', label: 'Checklist' },
-        { name: 'mask', label: 'Mask/Unmask' }
+        { name: 'checkbox', label: 'Checkbox', icon: 'check_box' },
+        { name: 'checklist', label: 'Checklist', icon: 'checklist' },
+        { name: 'mask', label: 'Mask/Unmask', icon: 'password' }
       ],
       noteService: null,
       noteTitle: '',
@@ -327,6 +330,7 @@ export default {
     });
     this.atomAdapter = markRaw(createTextEditorAtomAdapter({
       root: this.editor.elements[0],
+      onContentReplaced: () => this.editor.checkContentChanged(this.editor.elements[0]),
       onChange: this.onTextContentChanged,
       onSelection: this.updateAtomStatuses,
       explain: message => toastService.show(message)
@@ -429,8 +433,17 @@ export default {
           clearTimeout(this.autoSaveDebounceTimer);
           this.autoSaveDebounceTimer = null;
         }
+        this.focusLoadedNote(noteId);
       });
       return true;
+    },
+    focusLoadedNote(noteId) {
+      this.$nextTick(() => {
+        if (this.isUnmounted || this.id !== noteId || this.noteType !== 'note' || this.isLoadingNote) {
+          return;
+        }
+        this.editor?.elements[0]?.focus({ preventScroll: true });
+      });
     },
     handleClickOutsideFab(event) {
       if (this.fabOpen && this.$refs.fab && !this.$refs.fab.contains(event.target)) {
@@ -513,15 +526,17 @@ export default {
         const requestId = ++this.loadRequestId;
         this.isLoadingNote = true;
         const cachedNote = useCache ? getCachedNote(noteId) : null;
+        let noteLoaded = Boolean(cachedNote);
         if (cachedNote) {
           this.applyLoadedNote(cachedNote);
         }
-        this.noteService.getNote(noteId)
+        return this.noteService.getNote(noteId)
           .then(note => {
             if (this.isUnmounted || requestId !== this.loadRequestId) {
               return;
             }
             this.applyLoadedNote(note, true);
+            noteLoaded = true;
           }).catch(() => {
             if (this.isUnmounted || requestId !== this.loadRequestId) {
               return;
@@ -540,6 +555,9 @@ export default {
               if (this.autoSaveDebounceTimer) {
                 clearTimeout(this.autoSaveDebounceTimer);
                 this.autoSaveDebounceTimer = null;
+              }
+              if (noteLoaded) {
+                this.focusLoadedNote(noteId);
               }
             });
           });
