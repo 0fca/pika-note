@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
+import { t } from '../../i18n/index.js';
 
 const source = readFileSync(new URL('../maskedRevealService.js', import.meta.url), 'utf8');
 const { createMaskedRevealController } = await import(
@@ -168,7 +169,7 @@ test('checkbox emits native checked state through both controlled events', () =>
   component.methods.onChange.call({ $emit: (...args) => events.push(args) },
     { target: { checked: true } });
   assert.deepEqual(events, [['update:modelValue', true], ['change', true]]);
-  assert.equal(component.computed.accessibleLabel.call({ $attrs: {}, label: '' }), 'Checkbox');
+  assert.equal(component.computed.accessibleLabel.call({ $attrs: {}, label: '', $t: t }), 'Checkbox');
   assert.equal(component.computed.accessibleLabel.call({
     $attrs: { 'aria-labelledby': 'external' }, label: ''
   }), undefined);

@@ -1,4 +1,5 @@
 import {createApp} from 'vue'
+import { i18n, initializeLocale } from './i18n'
 import {createRouter,createWebHistory} from 'vue-router'
 import App from './App'
 import About from './components/About'
@@ -75,6 +76,8 @@ const history =  createWebHistory()
 const router = createRouter({routes: routes, history: history});
 
 const app = createApp(App);
+initializeLocale();
+app.use(i18n);
 app.use(router)
 app.use(VueExcelEditor)
 const initialBucketState = loadInitialBucketState();

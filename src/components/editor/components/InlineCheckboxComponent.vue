@@ -1,5 +1,5 @@
 <template>
-  <CheckboxAtom :model-value="modelValue" aria-label="Checkbox" @update:model-value="$emit('update:modelValue', $event)" />
+  <CheckboxAtom :model-value="modelValue" :aria-label="$t('atoms.checkbox')" @update:model-value="$emit('update:modelValue', $event)" />
 </template>
 
 <script>

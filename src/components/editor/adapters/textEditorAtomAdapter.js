@@ -1,4 +1,5 @@
 import { createApp, h, shallowReactive } from 'vue';
+import { t, i18n } from '@/i18n';
 import InlineCheckboxComponent from '../components/InlineCheckboxComponent.vue';
 import ChecklistComponent from '../components/ChecklistComponent.vue';
 import TextMaskedFieldComponent from '../components/TextMaskedFieldComponent.vue';
@@ -122,22 +123,22 @@ export function createTextEditorAtomAdapter({
     const current = range();
     if (action === 'mask' && masks().length) return { enabled: true };
     if (!current || !root.contains(current.commonAncestorContainer)) {
-      return { enabled: false, reason: 'Select note text first.' };
+      return { enabled: false, reason: t('atoms.selectFirst') };
     }
     if (action === 'checkbox' && selected(CONTAINER).length) return { enabled: true };
     if (action === 'checklist' && (selected(CONTAINER).length || !current.collapsed)) return { enabled: true };
     if (current.collapsed || !selectedText(current).trim()) {
-      return { enabled: false, reason: 'Select nonempty text within one paragraph.' };
+      return { enabled: false, reason: t('atoms.selectNonempty') };
     }
-    if (!singleParagraph()) return { enabled: false, reason: 'Select text within one paragraph.' };
+    if (!singleParagraph()) return { enabled: false, reason: t('atoms.selectParagraph') };
     if (action === 'mask' && /[\r\n]/.test(selectedText(current))) {
-      return { enabled: false, reason: 'Mask requires a single-line selection; exclude line breaks.' };
+      return { enabled: false, reason: t('atoms.singleLine') };
     }
     if (action === 'mask' && (closest(current.startContainer, S.mask) || selected(S.mask).length)) {
-      return { enabled: false, reason: 'Masked fields cannot be nested.' };
+      return { enabled: false, reason: t('atoms.noNestedMasks') };
     }
     if (action === 'checkbox' && closest(current.startContainer, CONTAINER)) {
-      return { enabled: false, reason: 'Checkboxes cannot be nested.' };
+      return { enabled: false, reason: t('atoms.noNestedCheckboxes') };
     }
     return { enabled: true };
   }
@@ -198,6 +199,7 @@ export function createTextEditorAtomAdapter({
           ref: value => { instance = value; }
         })
       });
+      app.use(i18n);
       app.mount(node);
       islands.set(node, { app, hide: () => instance?.hide?.() });
     }

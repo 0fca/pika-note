@@ -2,10 +2,10 @@
   <transition name="confirm-fade">
     <div v-if="visible" class="confirm-overlay" @click.self="cancel">
       <div class="confirm-dialog">
-        <p class="confirm-message">{{ message }}</p>
+        <p class="confirm-message">{{ message || $t('common.confirm') }}</p>
         <div class="confirm-actions">
-          <button class="btn-confirm-cancel" @click="cancel">Cancel</button>
-          <button class="btn-confirm-ok" @click="confirm">{{ confirmText }}</button>
+          <button class="btn-confirm-cancel" @click="cancel">{{ $t('common.cancel') }}</button>
+          <button class="btn-confirm-ok" @click="confirm">{{ confirmText || $t('common.delete') }}</button>
         </div>
       </div>
     </div>
@@ -17,8 +17,8 @@ export default {
   name: 'ConfirmDialog',
   props: {
     visible: { type: Boolean, default: false },
-    message: { type: String, default: 'Are you sure?' },
-    confirmText: { type: String, default: 'Delete' }
+    message: { type: String, default: '' },
+    confirmText: { type: String, default: '' }
   },
   emits: ['confirm', 'cancel'],
   methods: {

@@ -12,6 +12,22 @@ PikaNote has the following features at the moment:
 - [x] Note are dynamically formatted from MD to visual form,
 - [x] It allows clicking links while viewning saved note.
 
+## Localization
+
+The UI supports English, Polish and Ukrainian. The first supported browser language
+is used (regional variants are accepted), with English as the fallback; there is no
+language selector. Vue templates use `$t` and `$d`; imperative code imports `t` and
+`formatDate` from `@/i18n`. `formatDate` returns `null` for absent or invalid dates.
+
+Add semantic keys to `src/i18n/messages.mjs`, supplying English, Polish and Ukrainian
+in that order. Use named parameters and plural messages for counts. Keep user/server
+content, protocol values, filenames and serialized sheet headers unchanged.
+Spreadsheet labels use its `localized-label` hook; MediumEditor uses button options
+and extensions. The build embeds the updating-page subset in `updating.html`, so
+that page translates before redirecting without another network request.
+
+Run localization and regression tests with `node --test src/services/__tests__/*.test.mjs`.
+
 ## Deployment updates
 
 Pass a unique CI build number with `docker build --build-arg BUILD_NUMBER="$CI_BUILD_NUMBER"`.

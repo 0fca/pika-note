@@ -1,5 +1,7 @@
+import { t } from '../i18n/index.js';
+
 function aborted() {
-  const error = new Error('Attachment lookup cancelled');
+  const error = new Error(t('errors.lookupCancelled'));
   error.name = 'AbortError';
   return error;
 }
@@ -9,7 +11,7 @@ function checkSignal(signal) {
 }
 
 function invalidResponse() {
-  return new Error('PikaCore returned invalid category lookup data');
+  return new Error(t('errors.invalidCategory'));
 }
 
 function escapeRegex(value) {
@@ -31,7 +33,7 @@ async function lookup(storage, bucketId, options, run) {
   const request = async action => {
     checkSignal(controller.signal);
     if (remaining-- <= 0) {
-      const error = new Error('Category lookup limit reached');
+      const error = new Error(t('errors.lookupLimit'));
       error.name = 'LookupLimitError';
       throw error;
     }

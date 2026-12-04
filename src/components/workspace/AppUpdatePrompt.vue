@@ -1,16 +1,15 @@
 <template>
   <dialog ref="dialog" class="update-dialog" aria-labelledby="update-title" @cancel.prevent="$emit('later')">
-    <h2 id="update-title">{{ update?.manualRefresh ? 'Manual refresh needed' : 'Pika Note update available' }}</h2>
+    <h2 id="update-title">{{ $t(update?.manualRefresh ? 'update.manualTitle' : 'update.available') }}</h2>
     <p v-if="update?.manualRefresh">
-      The latest version did not load. After saving your notes, press <strong>Ctrl+F5</strong> or
-      <strong>Ctrl+Shift+R</strong>. On mobile, close and reopen this tab or clear this site's cached files.
+      {{ $t('update.manualHelp') }}
     </p>
-    <p v-else>A new version is ready. Updating will reload this tab.</p>
-    <p v-if="unsaved" role="status">You have unsaved edits. Choose Later and save your note before updating.</p>
-    <p v-else-if="saving" role="status">Wait for your note to finish saving before updating.</p>
+    <p v-else>{{ $t('update.ready') }}</p>
+    <p v-if="unsaved" role="status">{{ $t('update.unsaved') }}</p>
+    <p v-else-if="saving" role="status">{{ $t('update.saving') }}</p>
     <div class="update-actions">
-      <button type="button" autofocus @click="$emit('later')">Later</button>
-      <button v-if="!update?.manualRefresh" type="button" :disabled="unsaved || saving" @click="$emit('update')">Update now</button>
+      <button type="button" autofocus @click="$emit('later')">{{ $t('update.later') }}</button>
+      <button v-if="!update?.manualRefresh" type="button" :disabled="unsaved || saving" @click="$emit('update')">{{ $t('update.now') }}</button>
     </div>
   </dialog>
 </template>

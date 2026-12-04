@@ -35,9 +35,9 @@
       type="button"
       :disabled="disabled"
       :aria-pressed="revealed"
-      aria-label="Reveal masked value"
+      :aria-label="$t('atoms.reveal')"
       @click="toggle"
-    >{{ revealed ? 'Hide' : 'Show' }}</button>
+    >{{ $t(revealed ? 'atoms.hide' : 'atoms.show') }}</button>
   </span>
 </template>
 
@@ -50,7 +50,7 @@ export default {
   expose: ['focus', 'hide', 'revealForPointer', 'toggleReveal', 'handlePointerDown', 'handlePointerUp'],
   props: {
     modelValue: { type: String, default: '' },
-    label: { type: String, default: 'Masked value' },
+    label: { type: String, default: '' },
     readonly: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false }
   },
@@ -61,7 +61,7 @@ export default {
   computed: {
     accessibleLabel() {
       return this.$attrs['aria-label'] ||
-        (this.$attrs['aria-labelledby'] ? undefined : this.label || 'Masked value');
+        (this.$attrs['aria-labelledby'] ? undefined : this.label || this.$t('atoms.maskedValue'));
     }
   },
   watch: {

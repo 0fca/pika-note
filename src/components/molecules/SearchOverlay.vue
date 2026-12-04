@@ -9,17 +9,18 @@
             ref="searchInput"
             type="text"
             v-model="query"
-            :placeholder="useAiSearch ? 'Ask AI about your notes...' : 'Search notes by name...'"
+            :placeholder="$t(useAiSearch ? 'search.aiPlaceholder' : 'search.placeholder')"
+            :aria-label="$t('common.search')"
             class="search-input"
             @input="onInput"
             @keydown.esc="close"
             @keydown.enter="onEnterKey"
           />
-          <label class="ai-toggle" :title="useAiSearch ? 'Switch to keyword search' : 'Switch to AI search (BETA)'">
+          <label class="ai-toggle" :title="$t(useAiSearch ? 'search.keyword' : 'search.ai')">
             <input type="checkbox" v-model="useAiSearch" @change="onAiToggle" />
-            <span class="ai-toggle-label">AI</span>
+            <span class="ai-toggle-label">{{ $t('search.aiLabel') }}</span>
           </label>
-          <button v-if="query" class="clear-btn" @click="clearQuery">
+          <button v-if="query" class="clear-btn" :aria-label="$t('search.clear')" @click="clearQuery">
             <span class="material-symbols-outlined">close</span>
           </button>
         </div>
@@ -30,7 +31,7 @@
                 <button class="ai-thinking-toggle" @click="thinkingActiveExpanded = !thinkingActiveExpanded">
                   <span class="material-symbols-outlined ai-thinking-chevron" :class="{ expanded: thinkingActiveExpanded }">chevron_right</span>
                   <span class="material-symbols-outlined ai-thinking-icon-sm">psychology</span>
-                  <span>Thinking<span class="ai-thinking-dots-inline"><span>.</span><span>.</span><span>.</span></span></span>
+                  <span>{{ $t('search.thinking') }}<span class="ai-thinking-dots-inline"><span>.</span><span>.</span><span>.</span></span></span>
                 </button>
                 <div v-if="thinkingActiveExpanded" class="ai-thinking-text-collapsed">{{ aiThinkingText }}<span class="ai-cursor">|</span></div>
               </div>
@@ -38,13 +39,13 @@
                 <button class="ai-thinking-toggle" @click="thinkingExpanded = !thinkingExpanded">
                   <span class="material-symbols-outlined ai-thinking-chevron" :class="{ expanded: thinkingExpanded }">chevron_right</span>
                   <span class="material-symbols-outlined ai-thinking-icon-sm">psychology</span>
-                  <span>Thought process</span>
+                  <span>{{ $t('search.thoughts') }}</span>
                 </button>
                 <div v-if="thinkingExpanded" class="ai-thinking-text-collapsed">{{ aiThinkingText }}</div>
               </div>
               <div v-if="aiToolCallActive" class="ai-tool-call-indicator">
                 <span class="material-symbols-outlined ai-tool-icon">build</span>
-                <span>Executing tool</span>
+                <span>{{ $t('search.tool') }}</span>
                 <span class="ai-thinking-dots-inline"><span>.</span><span>.</span><span>.</span></span>
               </div>
               <div v-if="aiError" class="ai-error-message">
@@ -68,13 +69,13 @@
             </div>
             <div v-else-if="!query" class="search-status">
               <i class="material-symbols-outlined">psychology</i>
-              <span>Type a question and press Enter to search with AI (BETA)</span>
+              <span>{{ $t('search.aiHelp') }}</span>
             </div>
           </template>
           <template v-else>
           <div v-if="loading" class="search-status">
             <div class="search-spinner"></div>
-            <span>Searching...</span>
+            <span>{{ $t('search.searching') }}</span>
           </div>
           <div v-else-if="searchError" class="search-status" role="alert">
             <span class="material-symbols-outlined">error</span>
@@ -82,11 +83,11 @@
           </div>
           <div v-else-if="query && results.length === 0 && searched" class="search-status">
             <span class="material-symbols-outlined">search_off</span>
-            <span>No notes found</span>
+            <span>{{ $t('search.noResults') }}</span>
           </div>
           <div v-else-if="!query" class="search-status">
             <span class="material-symbols-outlined">lightbulb</span>
-            <span>Type to search across all notes in this bucket</span>
+            <span>{{ $t('search.help') }}</span>
           </div>
           <div
             v-for="note in results"
@@ -105,6 +106,7 @@
 </template>
 
 <script>
+import { t, formatDate } from '@/i18n';
 import NoteService from "@/services/noteService";
 import ChatRelayService from "@/services/chatRelayService";
 import { getAvailableTools, isToolAvailable } from "@/services/chatToolService";
@@ -268,7 +270,7 @@ export default {
               this.aiToolCallActive = true;
             } else if (data === 'EMPTY RESP') {
               this.aiToolCallActive = false;
-              this.aiError = 'Something went wrong — the model returned an empty response. Please try again.';
+              this.aiError = t('search.emptyResponse');
             }
             return;
           }
@@ -324,7 +326,7 @@ export default {
         if (requestId !== this.searchRequestId) return;
         this.results = [];
         this.searched = false;
-        this.searchError = 'Search failed. Check your connection or permissions.';
+        this.searchError = t('search.failed');
       } finally {
         if (requestId === this.searchRequestId) this.loading = false;
       }
@@ -354,14 +356,7 @@ export default {
       this.$emit('note-selected', note);
       this.close();
     },
-    formatDate(date) {
-      const locale = navigator.language.split("-")[0];
-      const d = Date.parse(date);
-      const ye = new Intl.DateTimeFormat(locale, { year: 'numeric' }).format(d);
-      const mo = new Intl.DateTimeFormat(locale, { month: 'short' }).format(d);
-      const da = new Intl.DateTimeFormat(locale, { day: '2-digit' }).format(d);
-      return `${da} ${mo} ${ye}`;
-    }
+    formatDate
   },
   beforeUnmount() {
     clearTimeout(this.debounceTimer);

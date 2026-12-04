@@ -1,6 +1,6 @@
 <template>
   <div class="row card-panel error-panel">
-    <p class="flow-text">It appears that some unknown error happened, sorry for the inconvenience.</p>
+    <p class="flow-text">{{ $t('common.unknownError') }}</p>
   </div>
 </template>
 

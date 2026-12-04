@@ -1,6 +1,6 @@
 <template>
     <button class="btn-action order-switch-btn" v-on:click="$emit('orderChange')">
-        {{ this.$store.getters.order == 0 ? 'DESC' : "ASC" }}
+        {{ $t(this.$store.getters.order == 0 ? 'workspace.descending' : 'workspace.ascending') }}
     </button>
 </template>
 <script>

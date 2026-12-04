@@ -26,7 +26,7 @@ export default {
   computed: {
     accessibleLabel() {
       return this.$attrs['aria-label'] ||
-        (this.$attrs['aria-labelledby'] || this.label ? undefined : 'Checkbox');
+        (this.$attrs['aria-labelledby'] || this.label ? undefined : this.$t('atoms.checkbox'));
     }
   },
   methods: {

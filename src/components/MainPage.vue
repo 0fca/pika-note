@@ -2,7 +2,7 @@
   <div class="container">
     <div class="row card-panel filter-bar z-depth-0">
       <div class="col s12 m10 l6">
-          <Select dropdownText="Choose bucket" :entries="buckets" @change="onBucketSelectChange"  v-if="this.$store.getters.loggedIn === true"/>
+          <Select :dropdownText="$t('common.chooseBucket')" :entries="buckets" @change="onBucketSelectChange"  v-if="this.$store.getters.loggedIn === true"/>
       </div>
       <div class="col s12 m2 l6">
         <div class="right"> 
@@ -22,7 +22,7 @@
     </div>
     <div class="row" id="notes">
       <Error v-if="error"/>
-      <Info v-if="bucketId === '' && this.$store.getters.loggedIn === true" message="You should use a dropdown on the left to choose a bucket"/>
+      <Info v-if="bucketId === '' && this.$store.getters.loggedIn === true" :message="$t('workspace.chooseLeft')"/>
       <transition-group name="slide-fade" appear v-if="this.$store.getters.loggedIn && notes.length > 0 && !error">
         <Note v-for="(note, index) in notes"
               v-bind:key="index"
@@ -32,7 +32,7 @@
               @note-deleted="handleNoteDeleted">
         </Note>
       </transition-group>
-      <Info v-if="notes.length == 0 && loaded && !error && loggedIn && this.bucketId !== ''" message="This bucket appears to be empty"/>
+      <Info v-if="notes.length == 0 && loaded && !error && loggedIn && this.bucketId !== ''" :message="$t('workspace.emptyBucket')"/>
     </div>
     <SearchOverlay
       :visible="showSearchOverlay"
@@ -58,6 +58,7 @@ import NoteCountDropdown from './molecules/NoteCountDropdown.vue';
 import OrderSwitch from './molecules/OrderSwitch.vue';
 import SearchOverlay from './molecules/SearchOverlay.vue';
 import { toastService } from '@/services/toastService';
+import { t } from '@/i18n';
 
 let count = localStorage.count ?? 10;
 
@@ -219,13 +220,13 @@ export default {
       this.noteService.removeNote(noteId)
         .then(response => {
           if (response.ok) {
-            toastService.success('Note deleted successfully');
+            toastService.success(t('common.noteDeleted'));
           } else {
-            toastService.error('Failed to delete note');
+            toastService.error(t('common.deleteFailed'));
           }
         })
         .catch(() => {
-          toastService.error('Error deleting note');
+          toastService.error(t('common.deleteError'));
         });
     },
     onSearchNoteSelected: function(note) {

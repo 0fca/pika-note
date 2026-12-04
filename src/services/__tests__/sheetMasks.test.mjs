@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
+import * as localization from '../../i18n/index.js';
+import * as editorLabels from '../../i18n/editorLabels.js';
 
 const serviceSource = readFileSync(new URL('../sheetMaskService.js', import.meta.url), 'utf8');
 const serviceUrl = `data:text/javascript;base64,${Buffer.from(serviceSource).toString('base64')}`;
@@ -26,7 +28,9 @@ function loadComponent(relativePath) {
   const module = { exports: {} };
   runInNewContext(code, {
     module, exports: module.exports,
-    require: name => name.includes('noteContentService') ? content
+    require: name => name === '@/i18n' ? localization
+      : name === '@/i18n/editorLabels' ? editorLabels
+      : name.includes('noteContentService') ? content
       : name.includes('sheetMaskService') ? masks
         : name.includes('sheetMaskedCellAdapter') ? { __esModule: true, default: Adapter, resolveRenderedSheetCell }
           : {},

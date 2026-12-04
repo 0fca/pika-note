@@ -1,5 +1,6 @@
 const fs = require('fs')
 const { createVersionMetadata, VersionMetadataPlugin } = require('./build/versionMetadata')
+const { LocalizedUpdatingPagePlugin } = require('./build/localizedUpdatingPage')
 const versionMetadata = createVersionMetadata()
 
 module.exports = {
@@ -10,7 +11,7 @@ module.exports = {
         })
     },
     configureWebpack: {
-        plugins: [new VersionMetadataPlugin(versionMetadata)]
+        plugins: [new VersionMetadataPlugin(versionMetadata), new LocalizedUpdatingPagePlugin()]
     },
     devServer: {
         https: process.env.NODE_ENV === 'development' && fs.existsSync('./cert.pem') && fs.existsSync('./key.pem') 

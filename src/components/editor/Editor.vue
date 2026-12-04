@@ -3,20 +3,20 @@
     <!-- Note Loading Overlay -->
     <transition name="note-loading-fade">
       <div v-if="isLoadingNote" class="note-loading-overlay">
-        <Preloader message="Loading note..." />
+        <Preloader :message="$t('editor.loading')" />
       </div>
     </transition>
     
     <div v-if="isNewNoteDraft" id="new-note-type-discovery" class="note-type-section">
-      <label class="note-type-label" for="new-note-type">Note type</label>
+      <label class="note-type-label" for="new-note-type">{{ $t('editor.type') }}</label>
       <select
         id="new-note-type"
         class="browser-default note-type-select"
         :value="noteType"
         @change="onNewNoteTypeChange($event.target.value)"
       >
-        <option value="note">Note</option>
-        <option value="sheet">Sheet</option>
+        <option value="note">{{ $t('common.note') }}</option>
+        <option value="sheet">{{ $t('common.sheet') }}</option>
       </select>
     </div>
     
@@ -27,36 +27,36 @@
           type="text" 
           id="note-title-input" 
           v-model="noteTitle" 
-          :placeholder="noteType === 'sheet' ? 'Sheet title...' : 'Note title...'"
+          :placeholder="$t(noteType === 'sheet' ? 'editor.sheetTitlePlaceholder' : 'editor.noteTitlePlaceholder')"
           class="title-input"
           @focus="onTitleFocus"
           :readonly="isReadOnlySheet"
           :aria-readonly="isReadOnlySheet ? 'true' : 'false'"
-          :aria-label="isReadOnlySheet ? 'Sheet title, read only' : (noteType === 'sheet' ? 'Sheet title' : 'Note title')"
+          :aria-label="$t(isReadOnlySheet ? 'editor.readOnlyTitle' : (noteType === 'sheet' ? 'editor.sheetTitle' : 'editor.noteTitle'))"
         />
       </div>
     </div>
     
     <div class="row" v-if="noteType !== 'sheet' || !isReadOnlySheet">
       <div class="fixed-action-btn" ref="fab">
-        <a id="create_floating_btn" class="btn-floating btn-large floating-btn-orange toolbar-icon" @click.stop="fabOpen = !fabOpen">
+        <a id="create_floating_btn" :aria-label="$t('editor.tools')" class="btn-floating btn-large floating-btn-orange toolbar-icon" @click.stop="fabOpen = !fabOpen">
           <span class="material-symbols-outlined fab-icon">mode_edit</span>
         </a>
         <ul :class="{ 'fab-open': fabOpen }">
           <li>
-            <button @click.stop="save" class="btn-floating floating-btn-orange toolbar-icon">
+            <button @click.stop="save" :aria-label="$t('editor.save')" class="btn-floating floating-btn-orange toolbar-icon">
               <span class="material-symbols-outlined fab-icon">
                 save
               </span>
             </button>
           </li>
           <li v-if="id">
-            <button @click.stop="reloadNote" class="btn-floating floating-btn-orange toolbar-icon" title="Reload from server">
+            <button @click.stop="reloadNote" class="btn-floating floating-btn-orange toolbar-icon" :title="$t('common.reload')">
               <span class="material-symbols-outlined fab-icon">refresh</span>
             </button>
           </li>
           <li v-if="id">
-            <button id="attachment-fab-action" @click.stop="$emit('open-attachments')" class="btn-floating floating-btn-orange toolbar-icon" title="Open attachments">
+            <button id="attachment-fab-action" @click.stop="$emit('open-attachments')" class="btn-floating floating-btn-orange toolbar-icon" :title="$t('editor.openAttachments')">
               <span class="material-symbols-outlined fab-icon">link</span>
             </button>
           </li>
@@ -65,7 +65,7 @@
               @click.stop="toggleAutoSave" 
               class="btn-floating toolbar-icon"
               :class="autoSaveEnabled ? 'floating-btn-orange' : 'grey'"
-              :title="autoSaveEnabled ? 'Auto-save: ON' : 'Auto-save: OFF'"
+              :title="$t(autoSaveEnabled ? 'editor.autoSaveOn' : 'editor.autoSaveOff')"
             >
               <span class="material-symbols-outlined fab-icon">
                 {{ autoSaveEnabled ? 'save_clock' : 'sync_disabled' }}
@@ -73,7 +73,7 @@
             </button>
           </li>
           <li>
-            <button @click.stop="clearAll" class="btn-floating floating-btn-orange toolbar-icon">
+            <button @click.stop="clearAll" :aria-label="$t('editor.clear')" class="btn-floating floating-btn-orange toolbar-icon">
               <span class="material-symbols-outlined fab-icon">
                 clear_all
               </span>
@@ -82,7 +82,7 @@
         </ul>
       </div>
     </div>
-    <div v-if="noteType !== 'sheet'" class="pika-text-actions" role="toolbar" aria-label="Note fields">
+    <div v-if="noteType !== 'sheet'" class="pika-text-actions" role="toolbar" :aria-label="$t('editor.fields')">
       <button
         v-for="action in textAtomActions"
         :key="action.name"
@@ -95,12 +95,13 @@
       >
         <span class="material-symbols-outlined" aria-hidden="true">{{ action.icon }}</span>
       </button>
-      <span class="pika-text-action-help">Select text in one paragraph for Checkbox, or one line for Mask; select paragraphs for Checklist. Masking is visual only.</span>
+      <span class="pika-text-action-help">{{ $t('editor.fieldHelp') }}</span>
     </div>
     <div class="row background">
       <div v-if="noteType !== 'sheet'" id="editor" @focus="onEditorFocus"></div>
       <div v-else class="sheet-container">
         <vue-excel-editor
+          :localized-label="sheetLabels"
           :key="sheetEditorKey"
           ref="sheetEditor"
           v-model="sheetRows"
@@ -125,11 +126,11 @@
           />
         </vue-excel-editor>
         <div v-if="isSheetEditable" class="sheet-actions">
-          <button type="button" class="btn-action sheet-action-btn" @click="addSheetRow">Add row</button>
-          <button type="button" class="btn-action sheet-action-btn" @click="addSheetColumn">Add column</button>
+          <button type="button" class="btn-action sheet-action-btn" @click="addSheetRow">{{ $t('sheet.addRow') }}</button>
+          <button type="button" class="btn-action sheet-action-btn" @click="addSheetColumn">{{ $t('sheet.addColumn') }}</button>
         </div>
         <div v-else-if="sheetRows.length === 0" class="sheet-empty-state" role="status" aria-live="assertive">
-          No CSV rows available for this sheet.
+          {{ $t('sheet.noRows') }}
         </div>
       </div>
     </div>
@@ -138,6 +139,8 @@
 
 <script>
 import { markRaw } from 'vue';
+import { t } from '@/i18n';
+import { createSheetLabels, createMediumOptions } from '@/i18n/editorLabels';
 import NoteService from "@/services/noteService";
 import MediumEditor from "medium-editor";
 import Preloader from "@/components/molecules/Preloader";
@@ -164,6 +167,7 @@ export default {
   },
   emits: ['note-saved', 'open-attachments'],
   computed: {
+    sheetLabels: createSheetLabels,
     id: {
       get(){
         return this.$store.getters.id;
@@ -261,9 +265,9 @@ export default {
       atomAdapter: null,
       atomStatuses: {},
       textAtomActions: [
-        { name: 'checkbox', label: 'Checkbox', icon: 'check_box' },
-        { name: 'checklist', label: 'Checklist', icon: 'checklist' },
-        { name: 'mask', label: 'Mask/Unmask', icon: 'password' }
+        { name: 'checkbox', label: t('atoms.checkbox'), icon: 'check_box' },
+        { name: 'checklist', label: t('atoms.checklist'), icon: 'checklist' },
+        { name: 'mask', label: t('atoms.mask'), icon: 'password' }
       ],
       noteService: null,
       noteTitle: '',
@@ -283,7 +287,7 @@ export default {
   beforeRouteEnter(to, from, next){
     next(vm => {
       if(vm.$store.getters.loggedIn === false){
-        toastService.show('Please, log in to use editor');
+        toastService.show(t('editor.loginRequired'));
         vm.$router.push("/");
       }
     })
@@ -323,13 +327,11 @@ export default {
         cleanAttrs: ['style', 'dir'],
         cleanTags: ['label', 'meta', 'script']
       },
-      toolbar: {
-          buttons: ['bold', 'italic', 'underline', 'strikethrough', 'quote', 'anchor', 'justifyLeft', 'justifyCenter', 'justifyRight', 'justifyFull', 'orderedlist', 'unorderedlist', 'outdent', 'indent', 'h2', 'h3', 'h4', 'h5', 'h6', 'pikaCheckbox', 'pikaChecklist', 'pikaMask'],
-      },
+      ...createMediumOptions(),
       extensions: createEditorAtomExtensions(MediumEditor, () => this.atomAdapter),
       'buttonLabels': 'fontawesome',
       placeholder: {
-        text: 'Type your note...',
+        text: t('editor.placeholder'),
         hideOnClick: true
       },
       autoLink: true
@@ -548,7 +550,7 @@ export default {
               return;
             }
             if (!cachedNote) {
-              toastService.error('Error loading note');
+              toastService.error(t('editor.loadError'));
             }
           }).finally(() => {
             if (this.isUnmounted || requestId !== this.loadRequestId) {
@@ -579,7 +581,7 @@ export default {
     },
     save: function () {
       if (this.isReadOnlySheet) {
-        toastService.warning('Sheet notes are read-only');
+        toastService.warning(t('editor.readOnly'));
         return;
       }
       // Reset auto-save debounce timer when user manually saves
@@ -603,9 +605,9 @@ export default {
           : rawContent.trim().length > 0;
 
         if (!hasContent) {
-          toastService.warning(this.noteType === 'sheet'
-            ? 'Add some sheet data before saving'
-            : 'Add some note text before saving');
+          toastService.warning(t(this.noteType === 'sheet'
+            ? 'editor.addSheetData'
+            : 'editor.addNoteText'));
           return;
         }
         this.$store.commit({type: 'updateIsSaving', isSaving: true});
@@ -613,7 +615,7 @@ export default {
           this.noteService.saveNote(this.id, titleValue, content, rawContent, this.noteType)
           .then((r) => {
             if(r.ok){
-              toastService.success('Note saved!');
+              toastService.success(t('editor.saved'));
               const now = new Date();
               this.$store.commit({type: 'updateLastSavedAt', lastSavedAt: `${now.toISOString()}`});
               // Update the title in store after saving
@@ -625,11 +627,11 @@ export default {
              // Emit event to parent to reload notes list
              this.$emit('note-saved');
            } else {
-             toastService.error(`A server responded with non-success code: ${r.status}`);
+             toastService.error(t('editor.serverError', { status: r.status }));
            }
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           }).catch(() => {
-           toastService.error('An unexpected error occurred, reload the page');
+           toastService.error(t('editor.unexpectedError'));
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           });
         } else {
@@ -653,25 +655,25 @@ export default {
                // Emit event to parent to reload notes list
                this.$emit('note-saved');
              });
-             toastService.success('Note created!')
+             toastService.success(t('editor.created'))
            } else {
-             toastService.error(`A server responded with non-success code: ${r.status}`);
+             toastService.error(t('editor.serverError', { status: r.status }));
            }
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           }).catch(() => {
-           toastService.error('An unexpected error occurred, reload the page');
+           toastService.error(t('editor.unexpectedError'));
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           });
         }
       } else {
-        toastService.warning('It is a damn good idea to add a title!')
+        toastService.warning(t('editor.addTitle'))
       }
     },
     clearAll: function () {
       if (this.isReadOnlySheet) {
         return;
       }
-      toastService.show('Cleared!')
+      toastService.show(t('editor.cleared'))
       if (this.noteType === 'sheet') {
         this.sheetRows = createEmptySheetRows();
         this.onSheetChanged();
@@ -758,7 +760,7 @@ export default {
       
       // Show feedback
       toastService.show(
-        this.autoSaveEnabled ? 'Auto-save enabled' : 'Auto-save disabled'
+        t(this.autoSaveEnabled ? 'status.autoSaveEnabled' : 'status.autoSaveDisabled')
       );
     },
     runEditTimeout: function(){
@@ -883,7 +885,7 @@ export default {
 /* FAB (Floating Action Button) - CSS-only implementation */
 .fixed-action-btn {
   position: fixed;
-  bottom: 60px;
+  bottom: calc(var(--status-bar-height, 0px) + 12px);
   right: 24px;
   z-index: 998;
 }

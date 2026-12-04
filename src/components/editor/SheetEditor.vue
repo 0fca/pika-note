@@ -2,20 +2,20 @@
   <div class="editor sticky-section sheet-editor-shell" v-on:keydown.ctrl.s.prevent="save" @input.capture="markPendingCellEdit">
     <transition name="note-loading-fade">
       <div v-if="isLoadingNote" class="note-loading-overlay">
-        <Preloader message="Loading note..." />
+        <Preloader :message="$t('editor.loading')" />
       </div>
     </transition>
 
     <div v-if="isNewNoteDraft" id="new-note-type-discovery" class="note-type-section">
-      <label class="note-type-label" for="new-sheet-note-type">Note type</label>
+      <label class="note-type-label" for="new-sheet-note-type">{{ $t('editor.type') }}</label>
       <select
         id="new-sheet-note-type"
         class="browser-default note-type-select"
         :value="noteType"
         @change="onNewNoteTypeChange($event.target.value)"
       >
-        <option value="note">Note</option>
-        <option value="sheet">Sheet</option>
+        <option value="note">{{ $t('common.note') }}</option>
+        <option value="sheet">{{ $t('common.sheet') }}</option>
       </select>
     </div>
 
@@ -26,29 +26,30 @@
           v-model="noteTitle"
           type="text"
           class="title-input"
-          placeholder="Sheet title..."
+          :placeholder="$t('editor.sheetTitlePlaceholder')"
+          :aria-label="$t('editor.sheetTitle')"
         />
       </div>
     </div>
 
     <div class="row">
       <div class="fixed-action-btn" ref="fab">
-        <a id="create_floating_btn" class="btn-floating btn-large floating-btn-orange toolbar-icon" @click.stop="fabOpen = !fabOpen">
+        <a id="create_floating_btn" :aria-label="$t('editor.tools')" class="btn-floating btn-large floating-btn-orange toolbar-icon" @click.stop="fabOpen = !fabOpen">
           <span class="material-symbols-outlined fab-icon">table</span>
         </a>
         <ul :class="{ 'fab-open': fabOpen }">
           <li>
-            <button @click.stop="save" class="btn-floating floating-btn-orange toolbar-icon">
+            <button @click.stop="save" :aria-label="$t('editor.save')" class="btn-floating floating-btn-orange toolbar-icon">
               <span class="material-symbols-outlined fab-icon">save</span>
             </button>
           </li>
           <li v-if="id">
-            <button @click.stop="reloadNote" class="btn-floating floating-btn-orange toolbar-icon" title="Reload from server">
+            <button @click.stop="reloadNote" class="btn-floating floating-btn-orange toolbar-icon" :title="$t('common.reload')">
               <span class="material-symbols-outlined fab-icon">refresh</span>
             </button>
           </li>
           <li v-if="id">
-            <button id="attachment-fab-action" @click.stop="$emit('open-attachments')" class="btn-floating floating-btn-orange toolbar-icon" title="Open attachments">
+            <button id="attachment-fab-action" @click.stop="$emit('open-attachments')" class="btn-floating floating-btn-orange toolbar-icon" :title="$t('editor.openAttachments')">
               <span class="material-symbols-outlined fab-icon">link</span>
             </button>
           </li>
@@ -57,7 +58,7 @@
               @click.stop="toggleAutoSave"
               class="btn-floating toolbar-icon"
               :class="autoSaveEnabled ? 'floating-btn-orange' : 'grey'"
-              :title="autoSaveEnabled ? 'Auto-save: ON' : 'Auto-save: OFF'"
+              :title="$t(autoSaveEnabled ? 'editor.autoSaveOn' : 'editor.autoSaveOff')"
             >
               <span class="material-symbols-outlined fab-icon">
                 {{ autoSaveEnabled ? 'save_clock' : 'sync_disabled' }}
@@ -65,7 +66,7 @@
             </button>
           </li>
           <li>
-            <button @click.stop="clearAll" class="btn-floating floating-btn-orange toolbar-icon">
+            <button @click.stop="clearAll" :aria-label="$t('editor.clear')" class="btn-floating floating-btn-orange toolbar-icon">
               <span class="material-symbols-outlined fab-icon">clear_all</span>
             </button>
           </li>
@@ -83,6 +84,8 @@
         @mouseup="onSheetMouseUp($event)"
       >
         <vue-excel-editor
+          :key="sheetGridVersion"
+          :localized-label="sheetLabels"
           ref="sheetEditor"
           v-model="sheetRows"
           class="sheet-grid"
@@ -137,25 +140,25 @@
           class="sheet-context-menu"
           :style="{ top: contextMenuTop + 'px', left: contextMenuLeft + 'px' }"
         >
-          <button type="button" class="sheet-context-menu-item" :disabled="!canUndoSheetChange" @click="contextMenuUndo">Undo</button>
-          <button type="button" class="sheet-context-menu-item" :disabled="!canFormatSheetCells" @click="formatSheetSelection(true)">Mask selection</button>
-          <button type="button" class="sheet-context-menu-item" :disabled="!canFormatSheetCells" @click="formatSheetSelection(false)">Unmask selection</button>
+          <button type="button" class="sheet-context-menu-item" :disabled="!canUndoSheetChange" @click="contextMenuUndo">{{ $t('sheet.undo') }}</button>
+          <button type="button" class="sheet-context-menu-item" :disabled="!canFormatSheetCells" @click="formatSheetSelection(true)">{{ $t('sheet.mask') }}</button>
+          <button type="button" class="sheet-context-menu-item" :disabled="!canFormatSheetCells" @click="formatSheetSelection(false)">{{ $t('sheet.unmask') }}</button>
           <div class="sheet-context-menu-divider"></div>
-          <button type="button" class="sheet-context-menu-item" :disabled="!canInsertRowHere" @click="contextMenuAddRowHere">Add new row here...</button>
-          <button type="button" class="sheet-context-menu-item" @click="contextMenuAddRowAtEnd">Add new row at the end</button>
-          <button type="button" class="sheet-context-menu-item" @click="contextMenuAddColumn">Add column</button>
+          <button type="button" class="sheet-context-menu-item" :disabled="!canInsertRowHere" @click="contextMenuAddRowHere">{{ $t('sheet.addRowHere') }}</button>
+          <button type="button" class="sheet-context-menu-item" @click="contextMenuAddRowAtEnd">{{ $t('sheet.addRowEnd') }}</button>
+          <button type="button" class="sheet-context-menu-item" @click="contextMenuAddColumn">{{ $t('sheet.addColumn') }}</button>
           <template v-if="showDeleteActions">
             <div class="sheet-context-menu-divider"></div>
-            <button v-if="hasSelectedRows" type="button" class="sheet-context-menu-item" @click="contextMenuDeleteRows">Delete selected row(s)</button>
-            <button v-if="hasSelectedColumn" type="button" class="sheet-context-menu-item" @click="contextMenuDeleteColumn">Delete selected column</button>
+            <button v-if="hasSelectedRows" type="button" class="sheet-context-menu-item" @click="contextMenuDeleteRows">{{ $t('sheet.deleteRows') }}</button>
+            <button v-if="hasSelectedColumn" type="button" class="sheet-context-menu-item" @click="contextMenuDeleteColumn">{{ $t('sheet.deleteColumn') }}</button>
           </template>
           <template v-if="multiSelectRange">
             <div class="sheet-context-menu-divider"></div>
-            <button type="button" class="sheet-context-menu-item" @click="deleteMultiSelection">Delete selection</button>
+            <button type="button" class="sheet-context-menu-item" @click="deleteMultiSelection">{{ $t('sheet.deleteSelection') }}</button>
           </template>
           <div class="sheet-context-menu-divider"></div>
-          <button type="button" class="sheet-context-menu-item" @click="contextMenuCopy">Copy</button>
-          <button type="button" class="sheet-context-menu-item" @click="contextMenuPaste">Paste</button>
+          <button type="button" class="sheet-context-menu-item" @click="contextMenuCopy">{{ $t('sheet.copy') }}</button>
+          <button type="button" class="sheet-context-menu-item" @click="contextMenuPaste">{{ $t('sheet.paste') }}</button>
         </div>
       </div>
     </div>
@@ -163,6 +166,8 @@
 </template>
 
 <script>
+import { t } from '@/i18n';
+import { createSheetLabels } from '@/i18n/editorLabels';
 import NoteService from '@/services/noteService';
 import Preloader from '@/components/molecules/Preloader';
 import { toastService } from '@/services/toastService';
@@ -209,6 +214,7 @@ export default {
   },
   emits: ['note-saved', 'open-attachments'],
   computed: {
+    sheetLabels: createSheetLabels,
     id: {
       get() {
         return this.$store.getters.id;
@@ -233,9 +239,9 @@ export default {
     },
     maskedCellLabel() {
       const target = this.maskedCellTarget;
-      if (!target) return 'Masked cell';
+      if (!target) return t('sheet.maskedCell');
       const label = this.sheetColumns.find(column => column.field === target.field)?.label || target.field;
-      return `Masked value, row ${target.rowPosition + 1}, ${label}`;
+      return t('sheet.maskedCellLabel', { row: target.rowPosition + 1, label });
     },
     canFormatSheetCells() {
       return !this.isLoadingNote && !this.hasSelectedColumn && !this.hasSelectedRows && Boolean(
@@ -306,6 +312,7 @@ export default {
       fabOpen: false,
       isApplyingSnapshot: false,
       sheetColumns: initialState.columns,
+      sheetGridVersion: 0,
       sheetRows: initialState.rows,
       maskedCells: Object.create(null),
       maskedCellTarget: null,
@@ -332,7 +339,7 @@ export default {
   beforeRouteEnter(to, from, next) {
     next(vm => {
       if (vm.$store.getters.loggedIn === false) {
-        toastService.show('Please, log in to use editor');
+        toastService.show(t('editor.loginRequired'));
         vm.$router.push('/');
       }
     });
@@ -413,6 +420,8 @@ export default {
       const trimmedColumns = trimSheetColumnsToContent(sheetState.rows, sheetState.columns);
       const trimmedRows = trimSheetRowsToContent(sheetState.rows, trimmedColumns);
       this.sheetColumns = trimmedColumns;
+      // The grid caches column labels on creation, including its initial blank columns.
+      this.sheetGridVersion++;
       this.sheetRows = trimmedRows.length > 0 ? trimmedRows : [this.createEmptyRow()];
       this.syncSheetMetrics();
       this.selectedColumnIndex = null;
@@ -579,7 +588,7 @@ export default {
             target.record[target.field] = '';
             this.finalizeSheetMutation({ checkRowExpansion: false });
           }
-        }).catch(() => toastService.error('Failed to copy to clipboard'));
+        }).catch(() => toastService.error(t('sheet.copyFailed')));
         return;
       }
 
@@ -749,7 +758,7 @@ export default {
       }
       cells.forEach(({ record, field }) => setSheetCellMask(this.maskedCells, record, field, masked));
       if (masked && cells.some(({ record, field }) => /[\r\n]/.test(`${record[field] ?? ''}`))) {
-        toastService.warning('Password fields are single-line. Cells with line breaks were left unchanged.');
+        toastService.warning(t('sheet.singleLine'));
       }
       this.maskedCellAdapter?.close(false);
       this.closeContextMenu();
@@ -840,7 +849,7 @@ export default {
             return;
           }
           if (!cachedNote) {
-            toastService.error('Error loading note');
+            toastService.error(t('editor.loadError'));
           }
         })
         .finally(() => {
@@ -873,13 +882,13 @@ export default {
 
       const titleValue = this.noteTitle?.trim();
       if (!titleValue) {
-        toastService.warning('It is a damn good idea to add a title!');
+        toastService.warning(t('editor.addTitle'));
         return;
       }
 
       const normalizedRows = sanitizeSheetRows(this.sheetRows, this.sheetColumns);
       if (!hasSheetContent(normalizedRows, this.sheetColumns)) {
-        toastService.warning('Add some sheet data before saving');
+        toastService.warning(t('editor.addSheetData'));
         return;
       }
 
@@ -894,7 +903,7 @@ export default {
 
       request.then(async response => {
         if (!response.ok) {
-          toastService.error(`A server responded with non-success code: ${response.status}`);
+          toastService.error(t('editor.serverError', { status: response.status }));
           return;
         }
 
@@ -907,9 +916,9 @@ export default {
           if (this.$route.params.id !== id) {
             this.$router.replace('/editor/' + id);
           }
-          toastService.success('Note created!');
+          toastService.success(t('editor.created'));
         } else {
-          toastService.success('Note saved!');
+          toastService.success(t('editor.saved'));
         }
 
         const now = new Date().toISOString();
@@ -920,7 +929,7 @@ export default {
         this.hasUnsavedChanges = false;
         this.$emit('note-saved');
       }).catch(() => {
-        toastService.error('An unexpected error occurred, reload the page');
+        toastService.error(t('editor.unexpectedError'));
       }).finally(() => {
         this.$store.commit({ type: 'updateIsSaving', isSaving: false });
       });
@@ -931,7 +940,7 @@ export default {
       const initialState = createEmptySheetState(this.sheetColumns);
       this.sheetRows = initialState.rows;
       this.finalizeSheetMutation({ checkRowExpansion: false });
-      toastService.show('Cleared!');
+      toastService.show(t('editor.cleared'));
     },
     runAutoSaveJob() {
       const autoSaveJobId = setInterval(() => {
@@ -981,7 +990,7 @@ export default {
         this.autoSaveDebounceTimer = null;
       }
 
-      toastService.show(this.autoSaveEnabled ? 'Auto-save enabled' : 'Auto-save disabled');
+      toastService.show(t(this.autoSaveEnabled ? 'status.autoSaveEnabled' : 'status.autoSaveDisabled'));
     },
     attachSheetScrollListener() {
       const frame = this.$refs.sheetFrame;
@@ -1199,7 +1208,7 @@ export default {
         const textToCopy = this.copyMultiSelection();
         if (textToCopy) {
           navigator.clipboard.writeText(textToCopy).catch(() => {
-            toastService.error('Failed to copy to clipboard');
+            toastService.error(t('sheet.copyFailed'));
           });
         }
         return;
@@ -1222,7 +1231,7 @@ export default {
         textToCopy = sortedRows.map(([, cells]) => cells.join(';')).join('\n');
       }
       navigator.clipboard.writeText(textToCopy).catch(() => {
-        toastService.error('Failed to copy to clipboard');
+        toastService.error(t('sheet.copyFailed'));
       });
     },
     async contextMenuPaste() {
@@ -1252,7 +1261,7 @@ export default {
           this.finalizeSheetMutation();
         }
       } catch {
-        toastService.error('Failed to read clipboard');
+        toastService.error(t('sheet.readFailed'));
       } finally {
         this.closeContextMenu();
       }
@@ -1322,7 +1331,7 @@ export default {
         return;
       }
       if (this.sheetColumns.length <= 1) {
-        toastService.warning('Keep at least one column in the sheet');
+        toastService.warning(t('sheet.keepColumn'));
         return;
       }
       const nextColumns = this.sheetColumns.filter((_, index) => index !== this.selectedColumnIndex);
@@ -1872,7 +1881,7 @@ export default {
 
 .fixed-action-btn {
   position: fixed;
-  bottom: 60px;
+  bottom: calc(var(--status-bar-height, 0px) + 12px);
   right: 24px;
   z-index: 998;
 }

@@ -19,13 +19,30 @@
 <body>
   <main>
     <div class="spinner" aria-hidden="true"></div>
-    <h1>Updating Pika Note</h1>
-    <p role="status">Loading the latest version. Please keep this tab open.</p>
-    <p id="fallback" hidden>If loading does not finish, press Ctrl+F5 or Ctrl+Shift+R, or <a id="return-link" href="./">return to Pika Note</a>.</p>
+    <h1 id="updating-title">Updating Pika Note</h1>
+    <p id="updating-status" role="status">Loading the latest version. Please keep this tab open.</p>
+    <p id="fallback" hidden><span id="updating-fallback">If loading does not finish, press Ctrl+F5 or Ctrl+Shift+R, or</span> <a id="return-link" href="./">return to Pika Note</a>.</p>
     <noscript><p>JavaScript is required. <a href="./">Return to Pika Note</a>.</p></noscript>
   </main>
   <script>
     (function () {
+      var messages = /* PIKA_UPDATING_LOCALES */ {};
+      var browser = typeof navigator === 'undefined' ? {} : navigator;
+      var preferences = (browser.languages || []).concat(browser.language || '');
+      var locale = 'en';
+      for (var i = 0; i < preferences.length; i++) {
+        var language = preferences[i].toLowerCase().split(/[-_]/)[0];
+        if (['en', 'pl', 'uk'].indexOf(language) !== -1) { locale = language; break; }
+      }
+      var copy = messages[locale] || messages.en;
+      if (copy) {
+        document.documentElement.lang = locale;
+        document.title = copy.title;
+        document.getElementById('updating-title').textContent = copy.title;
+        document.getElementById('updating-status').textContent = copy.loading;
+        document.getElementById('updating-fallback').textContent = copy.fallback;
+        document.getElementById('return-link').textContent = copy.return;
+      }
       var params = new URLSearchParams(location.search);
       var destination = new URL(params.get('return') || './', location.href);
       var base = new URL('./', location.href);

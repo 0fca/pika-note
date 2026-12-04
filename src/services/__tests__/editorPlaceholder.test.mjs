@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
+import * as localization from '../../i18n/index.js';
+import * as editorLabels from '../../i18n/editorLabels.js';
 
 const require = createRequire(import.meta.url);
 const babel = require('@babel/core');
@@ -27,7 +29,8 @@ function load(source, dependencies) {
   const module = { exports: {} };
   runInNewContext(code, {
     module, exports: module.exports,
-    require: name => dependencies[name] || {},
+    require: name => name === '@/i18n' ? localization
+      : name === '@/i18n/editorLabels' ? editorLabels : dependencies[name] || {},
     document,
     localStorage: { getItem: () => null },
     MutationObserver: class { observe() {} disconnect() {} }

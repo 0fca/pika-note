@@ -1,6 +1,6 @@
 <template>
       <select id="bucket-select" class="browser-default custom-select" v-model="selectedBucketId" @change="handleChange">
-        <option value="" disabled>Choose a bucket</option>
+        <option value="" disabled>{{ $t('common.chooseBucket') }}</option>
           <option :value="entry.id" v-for="entry in entries" :key="entry.id">
             {{ entry.text }}
           </option>

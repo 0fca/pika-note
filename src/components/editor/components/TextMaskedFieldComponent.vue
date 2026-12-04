@@ -1,5 +1,5 @@
 <template>
-  <MaskedInputAtom ref="field" :model-value="modelValue" label="Masked text" @update:model-value="$emit('update:modelValue', $event)" />
+  <MaskedInputAtom ref="field" :model-value="modelValue" :label="$t('atoms.maskedText')" @update:model-value="$emit('update:modelValue', $event)" />
 </template>
 
 <script>

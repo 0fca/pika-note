@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
+import * as localization from '../../i18n/index.js';
 
 const require = createRequire(import.meta.url);
 const { parse } = require('@vue/compiler-sfc');
@@ -18,7 +19,7 @@ const module = { exports: {} };
 runInNewContext(code, {
   module,
   exports: module.exports,
-  require: name => name === '@/services/chatToolService' ? {} : class {},
+  require: name => name === '@/i18n' ? localization : name === '@/services/chatToolService' ? {} : class {},
   process,
   setTimeout,
   clearTimeout

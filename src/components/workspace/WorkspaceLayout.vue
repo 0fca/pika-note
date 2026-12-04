@@ -32,12 +32,12 @@
         <div class="drawer-auth-section">
           <form v-if="!this.$store.getters.loggedIn" method="post" action="https://noteapi.lukas-bownik.net/Security/LocalLogin">
             <button class="btn-action drawer-auth-btn" type="submit">
-              LOG IN
+              {{ $t('app.logIn') }}
             </button>
           </form>
           <form v-else method="post" action="https://api-core.lukas-bownik.net/Identity/Gateway/Logout" @submit="clearNoteCache">
             <button class="btn-action drawer-auth-btn" type="submit">
-              LOG OUT
+              {{ $t('app.logOut') }}
             </button>
           </form>
         </div>
@@ -45,7 +45,7 @@
         <!-- Applications Section (collapsible) -->
         <div class="drawer-apps-section">
           <button class="drawer-section-toggle" @click="toggleAppsMenu">
-            <span class="drawer-section-title">Applications</span>
+            <span class="drawer-section-title">{{ $t('workspace.applications') }}</span>
             <span class="material-symbols-outlined drawer-chevron" :class="{ 'drawer-chevron-open': appsMenuOpen }">expand_more</span>
           </button>
           <transition name="collapse">
@@ -82,7 +82,7 @@
         <!-- Bucket Select -->
         <div class="drawer-bucket-select" v-if="this.$store.getters.loggedIn">
           <Select 
-            dropdownText="Choose bucket" 
+            :dropdownText="$t('workspace.chooseBucket')"
             :entries="buckets" 
             @change="onBucketSelectChange" 
             v-if="this.$store.getters.loggedIn === true"
@@ -92,7 +92,7 @@
         <!-- Notes Controls -->
         <div class="drawer-notes-controls" v-if="this.$store.getters.loggedIn">
           <OrderSwitch @order-change="reloadOnOrderChange"/>
-          <button class="btn-action search-btn" @click="openSearch">
+          <button class="btn-action search-btn" :aria-label="$t('workspace.search')" @click="openSearch">
             <span class="material-symbols-outlined">search</span>
           </button>
         </div>
@@ -100,13 +100,13 @@
         <!-- Notes List with Infinite Scroll -->
         <div class="drawer-notes-container" @scroll="handleScroll" ref="mobileNotesContainer">
           <Preloader 
-            message="Loading notes..." 
+            :message="$t('workspace.loadingNotes')"
             v-if="!loaded && this.$store.getters.loggedIn && !this.$store.getters.notesLoading"
           />
           <Error v-if="error"/>
           <Info 
             v-if="bucketId === '' && this.$store.getters.loggedIn === true" 
-            message="Choose a bucket above"
+            :message="$t('workspace.chooseBucketAbove')"
           />
           
           <!-- Create New Note Card -->
@@ -117,7 +117,7 @@
           >
             <div class="card-content">
               <span class="material-symbols-outlined create-icon">add_circle</span>
-              <span class="create-text">Create New Note</span>
+              <span class="create-text">{{ $t('empty.create') }}</span>
             </div>
           </div>
           
@@ -135,7 +135,7 @@
           
           <Info 
             v-if="notes.length == 0 && loaded && !error && loggedIn && this.bucketId !== ''" 
-            message="Click above to create your first note"
+            :message="$t('workspace.firstNote')"
           />
           
           <InfiniteScrollLoader v-if="showInfiniteLoader" />
@@ -148,8 +148,8 @@
       <div v-if="showBucketPrompt && this.$store.getters.loggedIn" class="bucket-prompt-toast">
         <div class="bucket-prompt-content">
           <span class="material-symbols-outlined">folder_open</span>
-          <span>Open the menu and select a bucket</span>
-          <button @click="dismissBucketPrompt" class="dismiss-btn">
+          <span>{{ $t('workspace.bucketPrompt') }}</span>
+          <button @click="dismissBucketPrompt" class="dismiss-btn" :aria-label="$t('workspace.dismissBucketPrompt')">
             <span class="material-symbols-outlined">close</span>
           </button>
         </div>
@@ -162,7 +162,7 @@
         <div class="sidebar-header">
           <div class="bucket-select-wrapper">
             <Select 
-              dropdownText="Choose bucket" 
+              :dropdownText="$t('workspace.chooseBucket')"
               :entries="buckets" 
               @change="onBucketSelectChange" 
               v-if="this.$store.getters.loggedIn === true"
@@ -170,7 +170,7 @@
           </div>
           <div class="list-controls">
             <OrderSwitch @order-change="reloadOnOrderChange"/>
-            <button class="btn-action search-btn" @click="openSearch">
+            <button class="btn-action search-btn" :aria-label="$t('workspace.search')" @click="openSearch">
               <span class="material-symbols-outlined">search</span>
             </button>
           </div>
@@ -178,13 +178,13 @@
 
         <div class="notes-list-container" @scroll="handleScroll" ref="notesContainer">
           <Preloader 
-            message="Loading notes..." 
+            :message="$t('workspace.loadingNotes')"
             v-if="!loaded && this.$store.getters.loggedIn && !this.$store.getters.notesLoading"
           />
           <Error v-if="error"/>
           <Info 
             v-if="bucketId === '' && this.$store.getters.loggedIn === true" 
-            message="Choose a bucket above to view notes"
+            :message="$t('workspace.chooseBucketToView')"
           />
           
           <div 
@@ -194,7 +194,7 @@
           >
             <div class="card-content">
               <span class="material-symbols-outlined create-icon">add_circle</span>
-              <span class="create-text">Create New Note</span>
+              <span class="create-text">{{ $t('empty.create') }}</span>
             </div>
           </div>
           
@@ -212,7 +212,7 @@
           
           <Info 
             v-if="notes.length == 0 && loaded && !error && loggedIn && this.bucketId !== ''" 
-            message="Click above to create your first note"
+            :message="$t('workspace.firstNote')"
           />
           
           <InfiniteScrollLoader v-if="showInfiniteLoader" />
@@ -235,6 +235,8 @@
         />
         <EmptyEditorState 
           v-if="showEmptyEditorState"
+          :has-bucket="bucketId !== ''"
+          @create-note="onEmptyStateCreate"
         />
         <Editor 
           v-if="showEditor && activeEditorType !== 'sheet'"
@@ -268,8 +270,8 @@
 
     <ConfirmDialog
       :visible="showDeleteConfirm"
-      message="Are you sure you want to delete this note?"
-      confirmText="Delete"
+      :message="$t('workspace.deleteConfirm')"
+      :confirmText="$t('workspace.delete')"
       @confirm="confirmDeleteNote"
       @cancel="cancelDeleteNote"
     />
@@ -433,7 +435,7 @@ export default {
           this.$store.commit({type: 'updateLoggedInState', loggedIn: false});
           this.$store.commit({type: 'setLoadingError', loadingError: ''});
         } else if (wasLoggedIn) {
-          this.$store.commit({type: 'setLoadingError', loadingError: 'Unable to load buckets.'});
+          this.$store.commit({type: 'setLoadingError', loadingError: this.$t('workspace.loadBucketsError')});
         }
       })
       .finally(() => {
@@ -579,7 +581,7 @@ export default {
         this.onTabsEmpty();
       }
 
-      toastService.show('Tab closed due to inactivity');
+      toastService.show(this.$t('workspace.inactivityClosed'));
       this.scheduleInactivityAutoClose();
     },
     loadNotes() {
@@ -603,7 +605,7 @@ export default {
           } else {
             this.error = this.bucketId !== "" && wasLoggedIn === true;
             if (wasLoggedIn) {
-              this.$store.commit({type: 'setLoadingError', loadingError: 'There was a problem loading your notes.'});
+              this.$store.commit({type: 'setLoadingError', loadingError: this.$t('workspace.loadNotesError')});
             }
           }
           this.loaded = true;
@@ -803,6 +805,18 @@ export default {
         }
       });
     },
+    onEmptyStateCreate() {
+      if (!this.bucketId) {
+        toastService.show(this.$t('empty.chooseBucket'));
+        if (window.matchMedia('(max-width: 992px)').matches) {
+          this.openDrawer();
+        } else {
+          this.$nextTick(() => this.$el.querySelector('.notes-sidebar .bucket-select-wrapper button, .notes-sidebar .bucket-select-wrapper select, .notes-sidebar .bucket-select-wrapper a')?.focus());
+        }
+        return;
+      }
+      this.createNewNoteAndCloseNav();
+    },
     createNewNote() {
       this.$store.commit('resetInactivityCounter');
       this.$store.commit({type: 'updateId', id: ''});
@@ -812,7 +826,7 @@ export default {
       this.$store.commit({type: 'updateLastSavedAt', lastSavedAt: null});
       this.$store.commit({type: 'setCharactersCount', count: 0});
       if (!this.isTouchScreen) {
-        this.$store.commit({type: 'addOrReplaceTab', id: NEW_NOTE_TAB_ID, title: 'Untitled', pinned: false});
+        this.$store.commit({type: 'addOrReplaceTab', id: NEW_NOTE_TAB_ID, title: this.$t('workspace.untitled'), pinned: false});
       }
       if (this.$route.path !== '/editor') {
         this.$router.push('/editor');
@@ -984,14 +998,14 @@ export default {
       this.noteService.removeNote(noteId)
         .then(response => {
           if (response.ok) {
-            toastService.success('Note deleted successfully');
+            toastService.success(this.$t('workspace.deleted'));
           } else {
-            toastService.error('Failed to delete note');
+            toastService.error(this.$t('workspace.deleteFailed'));
             this.loadNotes();
           }
         })
         .catch(() => {
-          toastService.error('Error deleting note');
+          toastService.error(this.$t('workspace.deleteError'));
           this.loadNotes();
         });
     },
@@ -1120,7 +1134,7 @@ export default {
 
 .workspace-layout {
   display: flex;
-  height: calc(100vh - 64px);
+  height: calc(var(--app-viewport-height, 100dvh) - 64px - var(--status-bar-height, 0px));
   width: 100%;
   overflow: hidden;
 }
@@ -1165,7 +1179,6 @@ export default {
   flex: 1;
   overflow-y: auto;
   padding: var(--spacing-sm);
-  padding-bottom: 80px;
 }
 
 /* ==========================================================================
@@ -1183,7 +1196,7 @@ export default {
 @media (max-width: 992px) {
   .editor-main {
     width: 100%;
-    height: calc(100vh - 64px);
+    min-height: 0;
   }
 }
 

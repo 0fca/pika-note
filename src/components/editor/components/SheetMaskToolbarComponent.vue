@@ -1,8 +1,8 @@
 <template>
-  <div class="sheet-mask-toolbar-component" role="group" aria-label="Cell masking">
-    <button type="button" :disabled="disabled" title="Select a cell or rectangular range" @pointerdown.prevent @click="$emit('mask', true)">Mask selection</button>
-    <button type="button" :disabled="disabled" title="Select a cell or rectangular range" @pointerdown.prevent @click="$emit('mask', false)">Unmask selection</button>
-    <span class="sheet-mask-hint">Visual masking only. Copied values are not hidden.</span>
+  <div class="sheet-mask-toolbar-component" role="group" :aria-label="$t('sheet.masking')">
+    <button type="button" :disabled="disabled" :title="$t('sheet.selectRange')" @pointerdown.prevent @click="$emit('mask', true)">{{ $t('sheet.mask') }}</button>
+    <button type="button" :disabled="disabled" :title="$t('sheet.selectRange')" @pointerdown.prevent @click="$emit('mask', false)">{{ $t('sheet.unmask') }}</button>
+    <span class="sheet-mask-hint">{{ $t('sheet.maskHelp') }}</span>
   </div>
 </template>
 
