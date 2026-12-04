@@ -2,6 +2,7 @@
   <transition name="attachment-blade">
     <aside
       v-if="visible"
+      id="note-attachments"
       ref="blade"
       class="attachment-blade"
       :class="{ pinned: pinned }"
@@ -25,37 +26,45 @@
 
       <div v-if="!noteId" class="attachment-empty">Save the note before adding attachments.</div>
       <template v-else>
-        <label class="attachment-upload">
-          <span>{{ uploading ? 'Uploading…' : 'Upload file' }}</span>
-          <input type="file" :disabled="uploading" hidden @change="upload" />
-        </label>
-
-        <div class="attachment-controls">
-          <select v-model="categoryId" @change="loadObjects">
-            <option value="" disabled>Category</option>
-            <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
-          </select>
-          <input v-model="search" placeholder="Search files or tag: <tag>" />
+        <div v-if="error" class="attachment-error card-panel" role="alert">
+          <span>{{ error }}</span>
+          <button type="button" aria-label="Dismiss attachment error" @click="error = ''">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
         </div>
 
-        <p v-if="error" class="attachment-error" role="alert">{{ error }}</p>
-        <p v-if="loading && !objects.length" role="status">Loading…</p>
-        <div class="attachment-list">
-          <div v-for="object in objects" :key="object.fullName" class="attachment-row">
-            <span class="material-symbols-outlined">description</span>
-            <span class="attachment-name" :title="object.humanName">{{ object.humanName }}</span>
-            <button type="button" title="Attach" @click="attach(object)">Add</button>
-          </div>
-          <p v-if="!objects.length && !error">No files found.</p>
-          <p v-if="loadingMore" role="status">Loading more…</p>
-        </div>
-
-        <section class="attached-section">
-          <strong>Attached to this note</strong>
+        <section class="anchor-pane card-panel attached-section" aria-labelledby="attached-heading">
+          <h2 id="attached-heading">Attached to this note</h2>
+          <p v-if="!attachments.length">No attachments yet.</p>
           <div v-for="attachment in attachments" :key="attachment.id" class="attachment-row">
             <span class="attachment-name">{{ attachment.displayName }}</span>
             <button type="button" :disabled="downloading" @click="download(attachment)">Download</button>
             <button type="button" @click="goTo(attachment)">Go to</button>
+          </div>
+        </section>
+
+        <section class="anchor-pane card-panel attachment-browser" aria-labelledby="attachment-browser-heading">
+          <h2 id="attachment-browser-heading">Browse PikaCore files</h2>
+          <label class="attachment-upload">
+            <span>{{ uploading ? 'Uploading…' : 'Upload file' }}</span>
+            <input type="file" :disabled="uploading" hidden @change="upload" />
+          </label>
+          <div class="attachment-controls">
+            <select v-model="categoryId" aria-label="Category" @change="resetObjectList">
+              <option value="" disabled>Category</option>
+              <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
+            </select>
+            <input v-model="search" aria-label="Search files" placeholder="Search files or tag: <tag>" />
+          </div>
+          <p v-if="loading && !objects.length" role="status">Loading…</p>
+          <div class="attachment-list">
+            <div v-for="object in objects" :key="object.fullName" class="attachment-row">
+              <span class="material-symbols-outlined">description</span>
+              <span class="attachment-name" :title="object.humanName">{{ object.humanName }}</span>
+              <button type="button" title="Attach" @click="attach(object)">Add</button>
+            </div>
+            <p v-if="!objects.length && !error && !loading">No files found.</p>
+            <p v-if="loadingMore" role="status">Loading more…</p>
           </div>
         </section>
       </template>
@@ -101,15 +110,22 @@ export default {
   watch: {
     visible(value) {
       if (value) {
-        this.$nextTick(() => this.observeResize());
+        this.$nextTick(() => {
+          if (this.$refs.blade) this.$refs.blade.scrollTop = 0;
+          this.observeResize();
+        });
         this.load();
       } else {
         this.downloadController?.abort();
       }
     },
-    noteId() {
-      this.downloadController?.abort();
-      if (this.visible) this.load();
+    noteId: {
+      immediate: true,
+      handler() {
+        this.downloadController?.abort();
+        this.attachments = [];
+        return this.load();
+      }
     },
     bucketId() {
       if (this.visible) {
@@ -127,21 +143,32 @@ export default {
   },
   methods: {
     async load() {
-      if (!this.noteId) return;
       this.error = '';
+      const noteId = this.noteId;
+      if (!noteId) return;
       try {
-        this.attachments = await attachmentService.list(this.noteId);
-        this.resetObjectList();
-        await this.loadCategories();
+        await this.loadAttachments(noteId);
       } catch (error) {
-        this.error = error.message;
+        if (noteId === this.noteId) this.error = error.message;
       }
+      if (this.visible && noteId === this.noteId) {
+        await this.loadCategories();
+      }
+    },
+    async loadAttachments(noteId) {
+      const attachments = await attachmentService.list(noteId);
+      if (noteId !== this.noteId) return;
+      this.attachments = attachments;
+      this.$store.commit({ type: 'setAttachmentCount', noteId, count: attachments.length });
     },
     async loadCategories() {
       if (!this.bucketId) return;
       try {
         this.categories = await storageService.categories(this.bucketId);
         this.categoryId = this.categories[0]?.id || '';
+        this.page = 1;
+        this.hasNextPage = false;
+        this.objects = [];
         await this.loadObjects();
       } catch (error) {
         this.error = error.message;
@@ -202,7 +229,7 @@ export default {
     },
     calculatePageSize() {
       const blade = this.$refs.blade;
-      const firstRow = blade?.querySelector('.attachment-row');
+      const firstRow = blade?.querySelector('.attachment-list .attachment-row');
       const rowHeight = firstRow?.getBoundingClientRect().height || 52;
       const list = blade?.querySelector('.attachment-list');
       const listTop = list?.getBoundingClientRect().top || 0;
@@ -253,27 +280,45 @@ export default {
       this.resizeObserver = null;
     },
     async attach(object) {
+      this.error = '';
       try {
-        await attachmentService.add(this.noteId, {
+        await this.addAttachment(this.noteId, {
           categoryId: this.categoryId,
           objectPath: object.fullName,
           displayName: object.humanName,
           size: object.size,
           lastModified: object.lastModified
         });
-        this.attachments = await attachmentService.list(this.noteId);
       } catch (error) {
         this.error = error.message;
       }
     },
+    async addAttachment(noteId, metadata) {
+      await attachmentService.add(noteId, metadata);
+      await this.loadAttachments(noteId);
+    },
     async upload(event) {
       const file = event.target.files?.[0];
       event.target.value = '';
-      if (!file || !this.bucketId) return;
+      if (!file) return;
+      this.error = '';
+      if (!this.bucketId || !this.noteId) {
+        this.error = 'Select a bucket and save the note before uploading an attachment.';
+        return;
+      }
+      const noteId = this.noteId;
+      const bucketId = this.bucketId;
       this.uploading = true;
       try {
-        await storageService.upload(this.bucketId, file);
-        await this.loadObjects();
+        const metadata = await storageService.upload(bucketId, file);
+        try {
+          await this.addAttachment(noteId, metadata);
+        } catch (error) {
+          throw new Error(`File uploaded to PikaCore, but the attachment list could not be updated: ${error.message}`);
+        }
+        if (noteId === this.noteId && bucketId === this.bucketId) {
+          await this.loadCategories();
+        }
       } catch (error) {
         this.error = error.message;
       } finally {
@@ -325,7 +370,9 @@ export default {
       try {
         const actions = await attachmentService.actions(this.noteId, attachment.id, 'goto');
         if (!actions.goToUrl) throw new Error('Attachment browser link is unavailable');
-        tab.location.href = actions.goToUrl;
+        const url = new URL(actions.goToUrl);
+        url.searchParams.set('search', attachment.displayName);
+        tab.location.href = url.href;
       } catch (error) {
         tab.close();
         this.error = error.message;
@@ -344,20 +391,25 @@ export default {
 </script>
 
 <style scoped>
-.attachment-blade { position: fixed; z-index: 1200; top: 0; right: 0; bottom: 0; width: min(420px, 92vw); padding: 1rem; overflow-y: auto; background: var(--color-background); border-left: 1px solid var(--color-border); box-shadow: -8px 0 24px rgba(0,0,0,.18); }
+.attachment-blade { position: fixed; z-index: 1200; top: 0; right: 0; bottom: 0; width: min(420px, 92vw); box-sizing: border-box; padding: 1rem; overflow-y: auto; background: var(--color-background); border-left: 1px solid var(--color-border); box-shadow: -8px 0 24px rgba(0,0,0,.18); }
 .attachment-blade.pinned { position: relative; inset: auto; z-index: 1; flex: 0 0 min(420px, 30vw); width: auto; height: 100%; box-sizing: border-box; box-shadow: none; }
 .attachment-header, .attachment-header-actions, .attachment-row { display: flex; align-items: center; gap: .6rem; }
 .attachment-header { justify-content: space-between; margin-bottom: 1rem; }
 .attachment-header small { display: block; color: var(--color-text-soft); font-size: .75rem; }
-.attachment-header button, .attachment-row button { border: 0; background: transparent; cursor: pointer; color: inherit; }
+.attachment-header button, .attachment-row button, .attachment-error button { border: 0; background: transparent; cursor: pointer; color: inherit; }
+.anchor-pane { padding: .8rem; }
+.anchor-pane h2 { margin: 0 0 .8rem; font-size: .95rem; font-weight: 600; }
 .attachment-upload { display: block; padding: .7rem; margin-bottom: .8rem; border: 1px dashed var(--color-primary); text-align: center; cursor: pointer; }
 .attachment-controls { display: grid; gap: .5rem; }
 .attachment-controls select, .attachment-controls input { width: 100%; box-sizing: border-box; padding: .55rem; }
-.attachment-list, .attached-section { display: grid; gap: .5rem; margin-top: 1rem; }
+.attachment-list { display: grid; gap: .5rem; margin-top: 1rem; }
 .attachment-row { min-width: 0; padding: .55rem; border-bottom: 1px solid var(--color-border); font-size: .82rem; }
 .attachment-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-row a { white-space: nowrap; font-size: .75rem; }
-.attachment-error { color: var(--color-error); }
+.attachment-error { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; padding: .8rem; overflow-wrap: anywhere; background-color: var(--color-error-mute) !important; color: var(--color-text); border-left: 4px solid var(--color-error); }
+@media (min-width: 701px) {
+  .attachment-blade.pinned .attachment-browser { margin-bottom: calc(var(--status-bar-height, 0px) + 1rem) !important; }
+}
 @media (max-width: 700px) {
   .attachment-blade,
   .attachment-blade.pinned {

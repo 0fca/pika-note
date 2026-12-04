@@ -326,6 +326,14 @@ export default {
     AttachmentBlade
   },
   computed: {
+    attachmentBladeOpen: {
+      get() {
+        return this.$store.getters.attachmentBladeOpen;
+      },
+      set(open) {
+        this.$store.commit({ type: 'setAttachmentBladeOpen', open });
+      }
+    },
     order: {
       get() {
         return this.$store.getters.order;
@@ -449,7 +457,6 @@ export default {
   },
   data: function () {
     return {
-      attachmentBladeOpen: false,
       notes: [],
       buckets: [],
       orderString: "ASC",

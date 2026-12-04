@@ -88,6 +88,9 @@ const store = createStore({
       name: '',
       limit: 20000,
       id: '',
+      attachmentCount: 0,
+      attachmentNoteId: '',
+      attachmentBladeOpen: false,
       noteType: 'note',
       draftNoteType: 'note',
       order: localStorage.getItem('order') ?? 1,
@@ -118,6 +121,14 @@ const store = createStore({
     }
   },
   mutations: {
+    setAttachmentCount(state, payload) {
+      if (payload.noteId !== state.id) return;
+      state.attachmentNoteId = payload.noteId;
+      state.attachmentCount = payload.count;
+    },
+    setAttachmentBladeOpen(state, payload) {
+      state.attachmentBladeOpen = payload.open;
+    },
     updateRawText (state, text) {
       state.rawText += text;
     },
@@ -406,6 +417,12 @@ const store = createStore({
     }
   },
   getters: {
+    attachmentCount(state) {
+      return state.attachmentNoteId === state.id ? state.attachmentCount : 0;
+    },
+    attachmentBladeOpen(state) {
+      return state.attachmentBladeOpen;
+    },
     count (state) {
       return state.count;
     },

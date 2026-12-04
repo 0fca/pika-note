@@ -3,13 +3,17 @@ import { authFetch } from '@/services/fetchClient';
 const baseUrl = process.env.VUE_APP_STORAGE_API_URL || 'https://api-core.lukas-bownik.net';
 
 async function readJson(response, message) {
-  if (!response.ok) throw new Error(`${message} (${response.status})`);
+  if (!response.ok) {
+    let detail = '';
+    try {
+      const body = await response.json();
+      detail = body.detail || body.message || body.title || '';
+    } catch {
+      // Some gateways return an empty or non-JSON error response.
+    }
+    throw new Error(`${detail || message} (${response.status})`);
+  }
   return response.json();
-}
-
-function csrfToken() {
-  const match = document.cookie.match(/(?:^|; )RequestVerificationToken=([^;]*)/);
-  return match ? decodeURIComponent(match[1]) : null;
 }
 
 export default {
@@ -47,24 +51,46 @@ export default {
   },
 
   async upload(bucketId, file, uploadPath = 'notes') {
-    await authFetch(`${baseUrl}/Api/v1/Storage/Index`, { credentials: 'include' });
+    const { requestVerificationToken } = await readJson(await authFetch(
+      `${baseUrl}/Identity/Gateway/Token`,
+      { credentials: 'include', headers: { Accept: 'application/json' } }
+    ), 'Failed to prepare upload');
+    if (!requestVerificationToken) throw new Error('Upload verification token is unavailable');
     const tokenResponse = await authFetch(
       `${baseUrl}/Identity/Gateway/Storage/Token/${encodeURIComponent(bucketId)}`,
-      { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' } }
+      {
+        method: 'POST',
+        credentials: 'include',
+        retryOnUnauthorized: false,
+        headers: { Accept: 'application/json', RequestVerificationToken: requestVerificationToken }
+      }
     );
     const token = await readJson(tokenResponse, 'Failed to authorize upload');
+    if (!token.token) throw new Error('Upload authorization token is unavailable');
     const formData = new FormData();
     formData.append('uploads', file, file.name);
     const response = await authFetch(`${baseUrl}/Api/v1/Storage/${encodeURIComponent(bucketId)}`, {
       method: 'POST',
       credentials: 'include',
+      retryOnUnauthorized: false,
       headers: {
+        Accept: 'application/json',
         'X-Upload-Token': token.token,
         'X-Upload-Path': uploadPath,
-        ...(csrfToken() ? { 'RequestVerificationToken': csrfToken() } : {})
+        RequestVerificationToken: requestVerificationToken
       },
       body: formData
     });
-    return readJson(response, 'Failed to upload file');
+    const uploaded = await readJson(response, 'Failed to upload file');
+    if (!uploaded.cgid || uploaded.cgid === '00000000-0000-0000-0000-000000000000' || !uploaded.targetPath) {
+      throw new Error('PikaCore did not return an uploaded file to attach');
+    }
+    return {
+      categoryId: uploaded.cgid,
+      objectPath: uploaded.targetPath,
+      displayName: file.name,
+      size: file.size,
+      lastModified: new Date(file.lastModified).toISOString()
+    };
   }
 };

@@ -346,7 +346,7 @@ select {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: auto auto;
   gap: 6px 16px;
   max-width: 1200px;
@@ -372,6 +372,24 @@ select {
   margin-right: 4px;
 }
 
+.stats-attachments {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.stats-attachments .material-symbols-outlined { font-size: 16px; }
+.stats-attachments:hover { text-decoration: underline; }
+.stats-attachments:disabled { opacity: .6; cursor: default; }
+
 /* Responsive adjustments for mobile */
 @media (max-width: 600px) {
   .stats-footer {
@@ -379,10 +397,12 @@ select {
   }
   
   .stats-grid {
+    grid-template-columns: 1fr 1fr;
     gap: 4px 12px;
   }
   
-  .stats-item small {
+  .stats-item small,
+  .stats-attachments {
     font-size: 11px;
   }
 }
