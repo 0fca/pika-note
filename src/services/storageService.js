@@ -1,4 +1,5 @@
 import { authFetch } from '@/services/fetchClient';
+import { t } from '@/i18n';
 
 const baseUrl = process.env.VUE_APP_STORAGE_API_URL || 'https://api-core.lukas-bownik.net';
 
@@ -22,13 +23,13 @@ export default {
   async buckets() {
     return readJson(await authFetch(`${baseUrl}/Api/v1/Storage/Buckets`, {
       credentials: 'include', headers: { Accept: 'application/json' }
-    }), 'Failed to load storage buckets');
+    }), t('errors.storageBuckets'));
   },
 
   async categories(bucketId, signal) {
     return readJson(await authFetch(`${baseUrl}/Api/v1/Storage/Categories/${encodeURIComponent(bucketId)}`, {
       credentials: 'include', headers: { Accept: 'application/json' }, signal
-    }), 'Failed to load storage categories');
+    }), t('errors.storageCategories'));
   },
 
   async objects(bucketId, categoryId, {
@@ -50,22 +51,22 @@ export default {
     return readJson(await authFetch(
       `${baseUrl}/Api/v1/Storage/Objects/${encodeURIComponent(bucketId)}/${encodeURIComponent(categoryId)}?${params}`,
       { credentials: 'include', headers: { Accept: 'application/json' }, signal }
-    ), 'Failed to load storage objects');
+    ), t('errors.storageObjects'));
   },
 
   async objectInfo(bucketId, categoryId, objectPath, signal) {
     return readJson(await authFetch(
       `${baseUrl}/Api/v1/Storage/ObjectInfo/${encodeURIComponent(bucketId)}/${encodeURIComponent(categoryId)}/${encodeURIComponent(objectPath)}`,
       { credentials: 'include', headers: { Accept: 'application/json' }, signal }
-    ), 'Failed to inspect storage object');
+    ), t('errors.storageObject'));
   },
 
   async upload(bucketId, file, uploadPath = 'notes') {
     const { requestVerificationToken } = await readJson(await authFetch(
       `${baseUrl}/Identity/Gateway/Token`,
       { credentials: 'include', headers: { Accept: 'application/json' } }
-    ), 'Failed to prepare upload');
-    if (!requestVerificationToken) throw new Error('Upload verification token is unavailable');
+    ), t('errors.prepareUpload'));
+    if (!requestVerificationToken) throw new Error(t('errors.verificationToken'));
     const tokenResponse = await authFetch(
       `${baseUrl}/Identity/Gateway/Storage/Token/${encodeURIComponent(bucketId)}`,
       {
@@ -75,8 +76,8 @@ export default {
         headers: { Accept: 'application/json', RequestVerificationToken: requestVerificationToken }
       }
     );
-    const token = await readJson(tokenResponse, 'Failed to authorize upload');
-    if (!token.token) throw new Error('Upload authorization token is unavailable');
+    const token = await readJson(tokenResponse, t('errors.authorizeUpload'));
+    if (!token.token) throw new Error(t('errors.authorizationToken'));
     const formData = new FormData();
     formData.append('uploads', file, file.name);
     const response = await authFetch(`${baseUrl}/Api/v1/Storage/${encodeURIComponent(bucketId)}`, {
@@ -91,9 +92,9 @@ export default {
       },
       body: formData
     });
-    const uploaded = await readJson(response, 'Failed to upload file');
+    const uploaded = await readJson(response, t('errors.upload'));
     if (typeof uploaded?.targetPath !== 'string' || !uploaded.targetPath) {
-      throw new Error('PikaCore did not return an uploaded file to attach');
+      throw new Error(t('errors.uploadedFile'));
     }
     return {
       objectPath: uploaded.targetPath,

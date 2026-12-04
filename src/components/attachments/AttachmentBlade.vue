@@ -6,78 +6,78 @@
       ref="blade"
       class="attachment-blade"
       :class="{ pinned: pinned }"
-      aria-label="Note attachments"
+      :aria-label="$t('attachments.label')"
       @scroll.passive="handleScroll"
     >
       <header class="attachment-header">
         <div>
-          <strong>Attachments</strong>
-          <small v-if="noteId">Browse and attach files from PikaCore</small>
+          <strong>{{ $t('attachments.title') }}</strong>
+          <small v-if="noteId">{{ $t('attachments.intro') }}</small>
         </div>
         <div class="attachment-header-actions">
-          <button class="attachment-pin-button" type="button" title="Pin or unpin" @click="pinned = !pinned">
+          <button class="attachment-pin-button" type="button" :title="$t('attachments.pin')" @click="pinned = !pinned">
             <span class="material-symbols-outlined">dock_to_left</span>
           </button>
-          <button type="button" title="Close" @click="$emit('close')">
+          <button type="button" :title="$t('common.close')" @click="$emit('close')">
             <span class="material-symbols-outlined">close</span>
           </button>
         </div>
       </header>
 
-      <div v-if="!noteId" class="attachment-empty">Save the note before adding attachments.</div>
+      <div v-if="!noteId" class="attachment-empty">{{ $t('attachments.saveFirst') }}</div>
       <template v-else>
         <div v-if="error" class="attachment-error card-panel" role="alert">
           <span>{{ error }}</span>
-          <button type="button" aria-label="Dismiss attachment error" @click="error = ''">
+          <button type="button" :aria-label="$t('attachments.dismissError')" @click="error = ''">
             <span class="material-symbols-outlined" aria-hidden="true">close</span>
           </button>
         </div>
 
         <section class="anchor-pane card-panel attached-section" aria-labelledby="attached-heading">
-          <h2 id="attached-heading">Attached to this note</h2>
-          <p v-if="!attachments.length">No attachments yet.</p>
+          <h2 id="attached-heading">{{ $t('attachments.attached') }}</h2>
+          <p v-if="!attachments.length">{{ $t('attachments.empty') }}</p>
           <div v-for="attachment in attachments" :key="attachment.id" class="attachment-row">
             <span class="attachment-name">{{ attachment.displayName }}</span>
-            <button type="button" :disabled="downloading" @click="download(attachment)">Download</button>
-            <button type="button" :disabled="!!navigationController" @click="goTo(attachment)">Go to</button>
+            <button type="button" :disabled="downloading" @click="download(attachment)">{{ $t('attachments.download') }}</button>
+            <button type="button" :disabled="!!navigationController" @click="goTo(attachment)">{{ $t('attachments.goTo') }}</button>
           </div>
           <div v-for="pending in currentPendingUploads" :key="pending.id" class="pending-attachment">
             <strong>{{ pending.displayName }}</strong>
             <p role="status">{{ pendingMessage(pending) }}</p>
-            <button v-if="pending.id === activePendingId" type="button" @click="cancelPendingWork">Pause</button>
-            <button v-else type="button" :disabled="uploading || !!activePendingId" @click="retryPending(pending)">Retry</button>
+            <button v-if="pending.id === activePendingId" type="button" @click="cancelPendingWork">{{ $t('attachments.pause') }}</button>
+            <button v-else type="button" :disabled="uploading || !!activePendingId" @click="retryPending(pending)">{{ $t('attachments.retry') }}</button>
           </div>
         </section>
 
         <section class="anchor-pane card-panel attachment-browser" aria-labelledby="attachment-browser-heading">
-          <h2 id="attachment-browser-heading">Browse PikaCore files</h2>
+          <h2 id="attachment-browser-heading">{{ $t('attachments.browse') }}</h2>
           <label class="attachment-upload">
-            <span>{{ uploading ? 'Uploading…' : 'Upload file' }}</span>
+            <span>{{ $t(uploading ? 'attachments.uploading' : 'attachments.upload') }}</span>
             <input type="file" :disabled="uploading || !!activePendingId" hidden @change="upload" />
           </label>
           <div class="attachment-controls">
-            <select v-model="categoryId" aria-label="Category" @change="resetObjectList">
-              <option value="" disabled>Category</option>
+            <select v-model="categoryId" :aria-label="$t('attachments.category')" @change="resetObjectList">
+              <option value="" disabled>{{ $t('attachments.category') }}</option>
               <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}</option>
             </select>
-            <input v-model="search" aria-label="Search files" placeholder="Search files or tag: <tag>" />
+            <input v-model="search" :aria-label="$t('attachments.search')" :placeholder="$t('attachments.searchPlaceholder', { tag: '<tag>' })" />
           </div>
-          <p v-if="loading && !objects.length" role="status">Loading…</p>
+          <p v-if="loading && !objects.length" role="status">{{ $t('common.loading') }}</p>
           <div class="attachment-list">
             <div v-for="object in objects" :key="object.fullName" class="attachment-row">
               <span class="material-symbols-outlined">description</span>
               <span class="attachment-name" :title="object.humanName">{{ object.humanName }}</span>
-              <button type="button" title="Attach" @click="attach(object)">Add</button>
+              <button type="button" :title="$t('attachments.attach')" @click="attach(object)">{{ $t('attachments.add') }}</button>
             </div>
-            <p v-if="!objects.length && !error && !loading">No files found.</p>
-            <p v-if="loadingMore" role="status">Loading more…</p>
+            <p v-if="!objects.length && !error && !loading">{{ $t('attachments.noFiles') }}</p>
+            <p v-if="loadingMore" role="status">{{ $t('common.loadingMore') }}</p>
           </div>
         </section>
       </template>
       <ConfirmDialog
         :visible="!!navigationRecovery"
         :message="recoveryMessage"
-        :confirm-text="navigationRecovery?.verified ? 'Open in PikaCore' : 'Open candidate'"
+        :confirm-text="$t(navigationRecovery?.verified ? 'attachments.openCore' : 'attachments.openCandidate')"
         @confirm="confirmNavigation"
         @cancel="cancelNavigation"
       />
@@ -86,6 +86,7 @@
 </template>
 
 <script>
+import { t } from '@/i18n';
 import ConfirmDialog from '@/components/molecules/ConfirmDialog.vue';
 import attachmentService from '@/services/attachmentService';
 import storageService from '@/services/storageService';
@@ -139,8 +140,8 @@ export default {
     recoveryMessage() {
       const recovery = this.navigationRecovery;
       if (!recovery) return '';
-      if (recovery.verified) return `Open "${recovery.displayName}" in PikaCore?`;
-      return `The saved category is no longer available. A possible match for "${recovery.displayName}" was found in "${recovery.categoryName}" (${recovery.objectName}). Its identity cannot be verified from this saved attachment. Open it? This only fixes navigation, not the saved attachment.`;
+      if (recovery.verified) return t('attachments.confirmOpen', recovery);
+      return t('attachments.confirmCandidate', recovery);
     }
   },
   watch: {
@@ -183,14 +184,14 @@ export default {
   methods: {
     persistPending() {
       if (!savePendingAttachments(this.pendingUploads)) {
-        this.error = 'Pending upload details could not be saved in this browser. Pending items may not survive a reload.';
+        this.error = t('attachments.pendingStorage');
       }
     },
     pendingMessage(pending) {
-      if (pending.phase === 'waiting') return 'Stored on PikaCore. Waiting for indexing before attaching…';
-      if (pending.phase === 'attaching') return 'Indexing confirmed. Adding attachment…';
-      if (pending.phase === 'failed') return 'Stored on PikaCore, but not confirmed attached. Retry without uploading again.';
-      return 'Stored on PikaCore. Attachment pending; Retry checks indexing without uploading again.';
+      if (pending.phase === 'waiting') return t('attachments.waiting');
+      if (pending.phase === 'attaching') return t('attachments.attaching');
+      if (pending.phase === 'failed') return t('attachments.failed');
+      return t('attachments.pending');
     },
     cancelPendingWork() {
       this.resolutionController?.abort();
@@ -383,7 +384,7 @@ export default {
         if (result.status !== 'found') {
           pending.phase = 'pending';
           if (result.status === 'incomplete') {
-            this.error = 'The category lookup could not finish within its limits. The file is still pending; Retry or select it in the browser once indexing completes.';
+            this.error = t('attachments.lookupLimit');
           }
           return;
         }
@@ -395,13 +396,13 @@ export default {
         this.pendingUploads = this.pendingUploads.filter(item => item.id !== pending.id);
         this.persistPending();
         if (saved?.categoryId && saved.categoryId !== result.attachment.categoryId) {
-          this.error = 'This file was already attached with a different saved category. The saved category cannot be repaired here; Go to can help locate a matching file.';
+          this.error = t('attachments.categoryConflict');
         }
         await this.loadCategories();
       } catch (error) {
         if (controller.signal.aborted || error.name === 'AbortError') return;
         pending.phase = 'failed';
-        this.error = `File stored on PikaCore, but attachment completion failed: ${error.message}`;
+        this.error = t('attachments.completionFailed', { error: error.message });
       } finally {
         if (this.resolutionController === controller) {
           this.resolutionController = null;
@@ -415,7 +416,7 @@ export default {
       if (!file) return;
       this.error = '';
       if (!this.bucketId || !this.noteId) {
-        this.error = 'Select a bucket and save the note before uploading an attachment.';
+        this.error = t('attachments.selectBucket');
         return;
       }
       const noteId = this.noteId;
@@ -466,7 +467,7 @@ export default {
         link.click();
         link.remove();
       } catch (error) {
-        if (timedOut) this.error = 'Attachment download timed out';
+        if (timedOut) this.error = t('attachments.timeout');
         else if (error.name !== 'AbortError') this.error = error.message;
       } finally {
         clearTimeout(timeout);
@@ -481,7 +482,7 @@ export default {
       const knownCategory = this.categories.some(category => category.id === attachment.categoryId);
       const tab = knownCategory ? window.open('about:blank', '_blank') : null;
       if (knownCategory && !tab) {
-        this.error = 'Please allow pop-ups to open PikaCore.';
+        this.error = t('attachments.popups');
         return;
       }
       if (tab) tab.opener = null;
@@ -494,7 +495,7 @@ export default {
       try {
         const actions = await attachmentService.actions(noteId, attachment.id, 'goto', controller.signal);
         if (controller.signal.aborted) return;
-        if (!actions.goToUrl) throw new Error('Attachment browser link is unavailable');
+        if (!actions.goToUrl) throw new Error(t('attachments.noLink'));
         const url = new URL(actions.goToUrl);
         const categoryKeys = [...url.searchParams.keys()].filter(key => key.toLowerCase() === 'categoryid');
         const result = await resolveAttachmentNavigation(storageService, bucketId, {
@@ -516,7 +517,7 @@ export default {
           return;
         }
         if (result.status !== 'valid') {
-          throw new Error('The saved category is unavailable and the correct file could not be identified unambiguously. Wait for indexing or locate the file directly in PikaCore. The saved category cannot be repaired here.');
+          throw new Error(t('attachments.unresolvedCategory'));
         }
         categoryKeys.forEach(key => url.searchParams.delete(key));
         url.searchParams.set('categoryId', result.categoryId);
@@ -548,7 +549,7 @@ export default {
       }
       const tab = window.open(recovery.url, '_blank');
       if (!tab) {
-        this.error = 'Please allow pop-ups to open PikaCore.';
+        this.error = t('attachments.popups');
         return;
       }
       tab.opener = null;

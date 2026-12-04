@@ -1,6 +1,7 @@
 import UnauthorizedException from "../components/exceptions/UnauthorizedException";
 import { authFetch } from "@/services/fetchClient";
 import { clearStaleNoteCache } from '@/services/noteCacheService';
+import { t } from '@/i18n';
 
 export default class NoteService {
     constructor() {
@@ -26,7 +27,7 @@ export default class NoteService {
             throw new UnauthorizedException();
         }
 
-        throw new Error('Request failed');
+        throw new Error(t('errors.request'));
     }
 
     async getNote(id) {
@@ -106,9 +107,9 @@ export default class NoteService {
                 throw new UnauthorizedException();
             }
             if (response.status === 500) {
-                throw new Error('Buckets request failed with server error');
+                throw new Error(t('errors.buckets'));
             }
-            throw new Error('Request failed');
+            throw new Error(t('errors.request'));
         }
         return response;
     }

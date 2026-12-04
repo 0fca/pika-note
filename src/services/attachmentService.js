@@ -1,4 +1,5 @@
 import { authFetch } from '@/services/fetchClient';
+import { t } from '@/i18n';
 
 const apiBaseUrl = process.env.VUE_APP_API_BASE_URL || 'https://noteapi.lukas-bownik.net';
 
@@ -23,7 +24,7 @@ export default {
       credentials: 'include',
       headers: { Accept: 'application/json' }
     });
-    return json(response, 'Failed to load attachments');
+    return json(response, t('errors.loadAttachments'));
   },
 
   async add(noteId, attachment, signal) {
@@ -38,7 +39,7 @@ export default {
       },
       body: JSON.stringify(attachment)
     });
-    return json(response, 'Failed to add attachment');
+    return json(response, t('errors.addAttachment'));
   },
 
   async actions(noteId, attachmentId, purpose = 'download', signal) {
@@ -46,6 +47,6 @@ export default {
       `${apiBaseUrl}/notes/${encodeURIComponent(noteId)}/attachments/${encodeURIComponent(attachmentId)}/actions?purpose=${encodeURIComponent(purpose)}`,
       { credentials: 'include', headers: { Accept: 'application/json' }, signal }
     );
-    return json(response, 'Failed to refresh attachment links');
+    return json(response, t('errors.attachmentLinks'));
   }
 };

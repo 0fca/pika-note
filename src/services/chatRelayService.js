@@ -1,4 +1,5 @@
 import { authFetch } from "@/services/fetchClient";
+import { t } from '@/i18n';
 
 const chatApiBaseUrl = process.env.VUE_APP_CHAT_API_URL || 'https://ai-api.lukas-bownik.net'
 
@@ -15,7 +16,7 @@ export default class ChatRelayService {
         })
 
         if (!response.ok) {
-            throw new Error(`Failed to create chat session: ${response.status}`)
+            throw new Error(t('errors.createChat', { status: response.status }))
         }
 
         const data = await response.json()
@@ -33,7 +34,7 @@ export default class ChatRelayService {
         )
 
         if (!response.ok) {
-            throw new Error(`Failed to initialize chat session: ${response.status}`)
+            throw new Error(t('errors.initializeChat', { status: response.status }))
         }
     }
 
@@ -106,7 +107,7 @@ export default class ChatRelayService {
         })
 
         if (!response.ok) {
-            throw new Error(`Chat relay returned ${response.status}`)
+            throw new Error(t('errors.chatRelay', { status: response.status }))
         }
 
         const reader = response.body.getReader()

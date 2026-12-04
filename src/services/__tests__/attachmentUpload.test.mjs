@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import * as categoryResolver from '../attachmentCategory.mjs';
+import * as localization from '../../i18n/index.js';
 
 const require = createRequire(import.meta.url);
 const { parse } = require('@vue/compiler-sfc');
@@ -20,7 +21,7 @@ function loadDefault(path, mocks, globals = {}) {
   });
   const module = { exports: {} };
   runInNewContext(code, {
-    module, exports: module.exports, require: name => mocks[name],
+    module, exports: module.exports, require: name => name === '@/i18n' ? localization : mocks[name],
     process, setTimeout, clearTimeout, FormData, URLSearchParams, AbortController, crypto: webcrypto, ...globals
   });
   return module.exports.default;

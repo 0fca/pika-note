@@ -1,10 +1,10 @@
 <template>
     <div class="card small havelock white-text" v-once>
     <div class="card-content white-text">
-      <h2 class="card-title">You have been successfully logged in</h2>
-      <small>You will be redirected to note list in about 2 seconds...</small>
+      <h2 class="card-title">{{ $t('auth.success') }}</h2>
+      <small>{{ $t('auth.redirect') }}</small>
       <span class="card-action">
-        <a href="https://note.lukas-bownik.net/">or click here if nothing happens</a>
+        <a href="https://note.lukas-bownik.net/">{{ $t('auth.fallback') }}</a>
       </span>
     </div>
   </div>

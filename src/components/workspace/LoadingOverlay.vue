@@ -2,7 +2,7 @@
   <transition name="overlay-fade">
     <div v-if="visible" class="overlay-backdrop">
       <div class="overlay-card">
-        <img src="@/assets/pikacloud_note.svg" alt="Pika Note logo" class="overlay-logo" />
+        <img src="@/assets/pikacloud_note.svg" width="1010" height="250" loading="eager" decoding="async" fetchpriority="high" :alt="$t('auth.logo')" class="overlay-logo" />
 
         <div class="overlay-body">
           <div v-if="errorMessage" class="loader loader-error" role="status" aria-live="polite">
@@ -13,9 +13,9 @@
           </div>
 
           <div v-else-if="needsLogin" class="login-block">
-            <p class="overlay-heading">Welcome to Pika Note.</p>
-            <p class="overlay-text">To write down your thoughts or organize some of your tasks and events with AI, please log in using Pika Cloud Gateway.</p>
-            <a class="overlay-button" :href="loginUrl">Go to login</a>
+            <p class="overlay-heading">{{ $t('auth.welcome') }}</p>
+            <p class="overlay-text">{{ $t('auth.intro') }}</p>
+            <a class="overlay-button" :href="loginUrl">{{ $t('auth.goToLogin') }}</a>
           </div>
 
           <div v-else class="loader loader-classic" role="status" aria-live="polite">

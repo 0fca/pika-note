@@ -2,14 +2,20 @@
   <div class="empty-editor-state">
     <!-- Desktop view -->
     <div v-if="!isTouchScreen" class="empty-desktop">
-      <img src="@/assets/pika_note.png" alt="Pika Note mascot" class="mascot-image" />
-      <p class="empty-description">To start, click <strong>Create New Note</strong> for a new one, or choose an existing one from the list.</p>
+      <img src="@/assets/pika_note.png" width="1024" height="1024" loading="eager" decoding="async" fetchpriority="low" :alt="$t('empty.mascot')" class="mascot-image" />
+      <p class="empty-description">
+        {{ $t('empty.intro') }}
+        <button type="button" class="empty-create" @click="$emit('create-note')">{{ $t('empty.create') }}</button>
+        {{ $t('empty.outro') }}
+      </p>
     </div>
     <!-- Mobile view -->
     <div v-else class="empty-mobile">
       <span class="material-symbols-outlined empty-mobile-icon">note_stack</span>
-      <p class="empty-mobile-text">Tap a note from the menu or create a new one</p>
+      <p class="empty-mobile-text">{{ $t('empty.mobile') }}</p>
+      <button type="button" class="empty-create" @click="$emit('create-note')">{{ $t('empty.create') }}</button>
     </div>
+    <p v-if="!hasBucket" class="empty-bucket-hint">{{ $t('empty.chooseBucket') }}</p>
   </div>
 </template>
 
@@ -18,6 +24,8 @@ import MobileDetectService from '@/services/mobileDetectService';
 
 export default {
   name: 'EmptyEditorState',
+  props: { hasBucket: Boolean },
+  emits: ['create-note'],
   data() {
     return {
       isTouchScreen: MobileDetectService.isTouchScreen()
@@ -29,6 +37,8 @@ export default {
 <style scoped>
 .empty-editor-state {
   display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
   align-items: center;
   justify-content: center;
   height: 100%;
@@ -48,6 +58,7 @@ export default {
 .mascot-image {
   max-width: 280px;
   width: 100%;
+  height: auto;
   opacity: 0.9;
 }
 
@@ -61,9 +72,25 @@ export default {
   opacity: 0.85;
 }
 
-.empty-description strong {
+.empty-create {
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  font: inherit;
   color: var(--color-primary-soft);
   font-weight: var(--font-weight-medium);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.empty-create:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+.empty-bucket-hint {
+  color: var(--color-text-muted);
+  text-align: center;
 }
 
 /* Mobile layout */

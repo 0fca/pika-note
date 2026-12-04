@@ -8,7 +8,7 @@
       @click.stop
     >
       <div class="app-menu-header">
-        <img src="/pika-logos/pikacloud_apps.svg" alt="Pika Apps" />
+        <img src="@/assets/pikacloud_apps.svg" width="170" height="60" loading="eager" decoding="async" fetchpriority="low" alt="Pika Apps" />
       </div>
       <div class="app-menu-items">
         <a
@@ -175,6 +175,7 @@ export default {
 }
 
 .app-menu-header img {
+  width: auto;
   height: 40px;
 }
 

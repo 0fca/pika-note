@@ -338,7 +338,7 @@ select {
   width: 100vw;
   background-color: var(--color-background-soft) !important;
   border-top: 1px solid var(--color-border);
-  padding: 8px 16px;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
   color: var(--color-text);
   z-index: 10;
   box-shadow: var(--shadow-md);
@@ -353,15 +353,72 @@ select {
   margin: 0 auto;
 }
 
+.stats-details {
+  display: contents;
+}
+
+.stats-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 24px;
+  margin: -4px auto 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.stats-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+}
+
+.stats-saving-icon {
+  font-size: 16px;
+  vertical-align: middle;
+}
+
+.stats-footer-compact {
+  touch-action: pan-x pinch-zoom;
+  user-select: none;
+}
+
+.stats-footer-compact .stats-grid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stats-footer-compact .stats-item {
+  min-width: 0;
+}
+
+.stats-footer-compact .stats-item small {
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+
+.stats-footer-compact .stats-characters {
+  flex-shrink: 0;
+}
+
 .stats-item {
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .stats-item small {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   font-size: 12px;
   line-height: 1.4;
@@ -393,7 +450,7 @@ select {
 /* Responsive adjustments for mobile */
 @media (max-width: 600px) {
   .stats-footer {
-    padding: 6px 12px;
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
   }
   
   .stats-grid {
@@ -430,7 +487,7 @@ select {
 
 .workspace-layout {
   display: flex;
-  height: calc(100vh - 64px);
+  height: calc(var(--app-viewport-height, 100dvh) - 64px - var(--status-bar-height, 0px));
   width: 100%;
   overflow: hidden;
 }

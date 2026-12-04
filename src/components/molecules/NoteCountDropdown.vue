@@ -1,7 +1,7 @@
 <template>
     <div class="note-count-dropdown" v-click-outside="closeDropdown">
       <a class="btn btn-flat havelock white-text" style="font-size:x-small" href="#" @click.prevent="toggleDropdown">
-        Loaded {{ loadedCount }} {{ loadedCount > 1 || loadedCount === 0 ? 'notes' : 'note' }}
+        {{ $t('workspace.loadedNotes', { count: loadedCount }, loadedCount) }}
       </a>
       <ul v-if="open" class="count-dropdown-content">
         <li

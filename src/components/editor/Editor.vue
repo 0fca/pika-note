@@ -1,22 +1,22 @@
 <template>
-  <div class="editor sticky-section" v-on:keydown.ctrl.s.prevent="save">
+  <div class="editor sticky-section" v-on:keydown.ctrl.s.prevent="save" v-on:keydown.meta.s.prevent="save">
     <!-- Note Loading Overlay -->
     <transition name="note-loading-fade">
       <div v-if="isLoadingNote" class="note-loading-overlay">
-        <Preloader message="Loading note..." />
+        <Preloader :message="$t('editor.loading')" />
       </div>
     </transition>
     
     <div v-if="isNewNoteDraft" id="new-note-type-discovery" class="note-type-section">
-      <label class="note-type-label" for="new-note-type">Note type</label>
+      <label class="note-type-label" for="new-note-type">{{ $t('editor.type') }}</label>
       <select
         id="new-note-type"
         class="browser-default note-type-select"
         :value="noteType"
         @change="onNewNoteTypeChange($event.target.value)"
       >
-        <option value="note">Note</option>
-        <option value="sheet">Sheet</option>
+        <option value="note">{{ $t('common.note') }}</option>
+        <option value="sheet">{{ $t('common.sheet') }}</option>
       </select>
     </div>
     
@@ -27,37 +27,43 @@
           type="text" 
           id="note-title-input" 
           v-model="noteTitle" 
-          :placeholder="noteType === 'sheet' ? 'Sheet title...' : 'Note title...'"
+          :placeholder="$t(noteType === 'sheet' ? 'editor.sheetTitlePlaceholder' : 'editor.noteTitlePlaceholder')"
           class="title-input"
           @focus="onTitleFocus"
           :readonly="isReadOnlySheet"
           :aria-readonly="isReadOnlySheet ? 'true' : 'false'"
-          :aria-label="isReadOnlySheet ? 'Sheet title, read only' : (noteType === 'sheet' ? 'Sheet title' : 'Note title')"
+          :aria-label="$t(isReadOnlySheet ? 'editor.readOnlyTitle' : (noteType === 'sheet' ? 'editor.sheetTitle' : 'editor.noteTitle'))"
         />
       </div>
     </div>
     
     <div class="row" v-if="noteType !== 'sheet' || !isReadOnlySheet">
       <div class="fixed-action-btn" ref="fab">
-        <a id="create_floating_btn" class="btn-floating btn-large floating-btn-orange toolbar-icon" @click.stop="fabOpen = !fabOpen">
+        <a id="create_floating_btn" :aria-label="$t('editor.tools')" class="btn-floating btn-large floating-btn-orange toolbar-icon" @click.stop="fabOpen = !fabOpen">
           <span class="material-symbols-outlined fab-icon">mode_edit</span>
         </a>
         <ul :class="{ 'fab-open': fabOpen }">
           <li>
-            <button @click.stop="save" class="btn-floating floating-btn-orange toolbar-icon">
+            <button @click.stop="save" :aria-label="$t('editor.save')" class="btn-floating floating-btn-orange toolbar-icon">
               <span class="material-symbols-outlined fab-icon">
                 save
               </span>
             </button>
           </li>
           <li v-if="id">
-            <button @click.stop="reloadNote" class="btn-floating floating-btn-orange toolbar-icon" title="Reload from server">
+            <button @click.stop="reloadNote" class="btn-floating floating-btn-orange toolbar-icon" :title="$t('common.reload')">
               <span class="material-symbols-outlined fab-icon">refresh</span>
             </button>
           </li>
           <li v-if="id">
-            <button id="attachment-fab-action" @click.stop="$emit('open-attachments')" class="btn-floating floating-btn-orange toolbar-icon" title="Open attachments">
+            <button id="attachment-fab-action" @click.stop="$emit('open-attachments')" class="btn-floating floating-btn-orange toolbar-icon" :title="$t('editor.openAttachments')">
               <span class="material-symbols-outlined fab-icon">link</span>
+            </button>
+          </li>
+          <li>
+            <button @click.stop="$emit('open-pdf-export')" :disabled="isLoadingNote || $store.getters.errorLoadingNote || $store.getters.isSaving"
+              :aria-label="$t('pdf.title')" :title="$t('pdf.title')" class="btn-floating floating-btn-orange toolbar-icon">
+              <span class="material-symbols-outlined fab-icon">print</span>
             </button>
           </li>
           <li>
@@ -65,7 +71,7 @@
               @click.stop="toggleAutoSave" 
               class="btn-floating toolbar-icon"
               :class="autoSaveEnabled ? 'floating-btn-orange' : 'grey'"
-              :title="autoSaveEnabled ? 'Auto-save: ON' : 'Auto-save: OFF'"
+              :title="$t(autoSaveEnabled ? 'editor.autoSaveOn' : 'editor.autoSaveOff')"
             >
               <span class="material-symbols-outlined fab-icon">
                 {{ autoSaveEnabled ? 'save_clock' : 'sync_disabled' }}
@@ -73,7 +79,7 @@
             </button>
           </li>
           <li>
-            <button @click.stop="clearAll" class="btn-floating floating-btn-orange toolbar-icon">
+            <button @click.stop="clearAll" :aria-label="$t('editor.clear')" class="btn-floating floating-btn-orange toolbar-icon">
               <span class="material-symbols-outlined fab-icon">
                 clear_all
               </span>
@@ -82,10 +88,26 @@
         </ul>
       </div>
     </div>
+    <div v-if="noteType !== 'sheet'" class="pika-text-actions" role="toolbar" :aria-label="$t('editor.fields')">
+      <button
+        v-for="action in textAtomActions"
+        :key="action.name"
+        type="button"
+        :disabled="!atomStatuses[action.name]?.enabled"
+        :aria-label="action.label"
+        :title="atomStatuses[action.name]?.reason || action.label"
+        @pointerdown="preserveAtomSelection"
+        @click="atomAdapter?.action(action.name)"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">{{ action.icon }}</span>
+      </button>
+      <span class="pika-text-action-help">{{ $t('editor.fieldHelp') }}</span>
+    </div>
     <div class="row background">
       <div v-if="noteType !== 'sheet'" id="editor" @focus="onEditorFocus"></div>
       <div v-else class="sheet-container">
         <vue-excel-editor
+          :localized-label="sheetLabels"
           :key="sheetEditorKey"
           ref="sheetEditor"
           v-model="sheetRows"
@@ -110,11 +132,11 @@
           />
         </vue-excel-editor>
         <div v-if="isSheetEditable" class="sheet-actions">
-          <button type="button" class="btn-action sheet-action-btn" @click="addSheetRow">Add row</button>
-          <button type="button" class="btn-action sheet-action-btn" @click="addSheetColumn">Add column</button>
+          <button type="button" class="btn-action sheet-action-btn" @click="addSheetRow">{{ $t('sheet.addRow') }}</button>
+          <button type="button" class="btn-action sheet-action-btn" @click="addSheetColumn">{{ $t('sheet.addColumn') }}</button>
         </div>
         <div v-else-if="sheetRows.length === 0" class="sheet-empty-state" role="status" aria-live="assertive">
-          No CSV rows available for this sheet.
+          {{ $t('sheet.noRows') }}
         </div>
       </div>
     </div>
@@ -122,11 +144,18 @@
 </template>
 
 <script>
+import { markRaw } from 'vue';
+import { t } from '@/i18n';
+import { createSheetLabels, createMediumOptions } from '@/i18n/editorLabels';
 import NoteService from "@/services/noteService";
 import MediumEditor from "medium-editor";
 import Preloader from "@/components/molecules/Preloader";
 import { toastService } from '@/services/toastService';
-import { cacheNote, clearNoteCache, getCachedNote } from '@/services/noteCacheService';
+import { cacheNote, clearNoteCache, getCachedNote, getNoteSession, isNoteSessionActive } from '@/services/noteCacheService';
+import { createEditorAtomExtensions } from './extensions/editorAtomExtensions';
+import { createTextEditorAtomAdapter } from './adapters/textEditorAtomAdapter';
+import { parseEditorContent, serializeEditorContent } from '@/services/editorAtomContentService';
+import './textEditorAtoms.css';
 import {
   createEmptySheetRows,
   extractNoteTextContent,
@@ -142,8 +171,9 @@ export default {
   components: {
     Preloader
   },
-  emits: ['note-saved', 'open-attachments'],
+  emits: ['note-saved', 'open-attachments', 'open-pdf-export'],
   computed: {
+    sheetLabels: createSheetLabels,
     id: {
       get(){
         return this.$store.getters.id;
@@ -178,13 +208,18 @@ export default {
     }
   },
   watch: {
+    hasUnsavedChanges: {
+      handler(value) { this.$store.commit('setEditorHasUnsavedChanges', value); },
+      immediate: true,
+      flush: 'sync'
+    },
     id(newId, oldId) {
       if (newId !== oldId && this.editor) {
         if (newId === '') {
           this.loadRequestId += 1;
           this.isLoadingNote = false;
           // New note - clear editor
-          this.editor.setContent('', 0);
+          this.atomAdapter.replaceContent('');
           this.$store.commit({type: 'updateContent', content: ''});
           this.$store.commit({type: 'setCharactersCount', count: 0});
           this.isProgrammaticTitleUpdate = true;
@@ -233,6 +268,13 @@ export default {
     return {
       name: this.$store.getters.name,
       editor: null,
+      atomAdapter: null,
+      atomStatuses: {},
+      textAtomActions: [
+        { name: 'checkbox', label: t('atoms.checkbox'), icon: 'check_box' },
+        { name: 'checklist', label: t('atoms.checklist'), icon: 'checklist' },
+        { name: 'mask', label: t('atoms.mask'), icon: 'password' }
+      ],
       noteService: null,
       noteTitle: '',
       showStatsFooter: false,
@@ -251,12 +293,14 @@ export default {
   beforeRouteEnter(to, from, next){
     next(vm => {
       if(vm.$store.getters.loggedIn === false){
-        toastService.show('Please, log in to use editor');
+        toastService.show(t('editor.loginRequired'));
         vm.$router.push("/");
       }
     })
   },
-  unmounted() {
+  beforeUnmount() {
+    this.$store.commit('setEditorHasUnsavedChanges', false);
+    this.$store.commit({ type: 'updateIsSaving', isSaving: false });
     this.isUnmounted = true;
     this.loadRequestId += 1;
     document.removeEventListener('click', this.handleClickOutsideFab);
@@ -265,8 +309,11 @@ export default {
       this.autoSaveDebounceTimer = null;
     }
     if (this.editor) {
+      this.atomAdapter?.destroy();
       this.editor.destroy();
     }
+    this.sheetRows = [];
+    this.noteTitle = '';
     const id = this.$store.getters.autoSaveJobId;
     clearInterval(id);
     this.$store.commit({type: 'updateIntervalId', autoSaveJobId: 0});
@@ -289,55 +336,25 @@ export default {
         cleanAttrs: ['style', 'dir'],
         cleanTags: ['label', 'meta', 'script']
       },
-      toolbar: {
-          buttons: ['bold', 'italic', 'underline', 'strikethrough', 'quote', 'anchor', 'justifyLeft', 'justifyCenter', 'justifyRight', 'justifyFull', 'orderedlist', 'unorderedlist', 'outdent', 'indent', 'h2', 'h3', 'h4', 'h5', 'h6'],
-      },
+      ...createMediumOptions(),
+      extensions: createEditorAtomExtensions(MediumEditor, () => this.atomAdapter),
       'buttonLabels': 'fontawesome',
       placeholder: {
-        text: 'Type your note...',
+        text: t('editor.placeholder'),
         hideOnClick: true
       },
       autoLink: true
     });
-    this.$store.commit({type: 'updateRawText', content: this.editor.elements[0].innerText});
-    this.$store.commit({type: 'setCharactersCount', count: this.editor.elements[0].innerText.length});
-    const _this = this;
-    this.editor.subscribe('editableInput', function (event) {
-      _this.$store.commit({type: 'updateLock', updateLock: true});
-      if (event.inputType === 'insertText') {
-        _this.$store.commit({type: 'updateRawText', update: event.data});
-        _this.$store.commit('increaseCharactersCounter');
-      }
-      if(event.inputType === 'deleteContentBackward'){
-        if(_this.editor.elements[0].innerText !== null && _this.editor.elements[0].innerText !== undefined){
-          _this.$store.commit('decreaseCharactersCounter');
-        } 
-        _this.$store.commit({type: 'updateRawText', update: event.data});
-      }
-      _this.runEditTimeout();
-      _this.$store.commit({type: 'updateContent', content: _this.editor.getContent(0)});
-      if(event.inputType === 'deleteByCut'){
-        _this.$store.commit({type: 'setCharactersCount', count: event.target.innerText.trim().length});
-      }
-      // Mark as having unsaved changes (skip during note loading)
-      if (!_this.isLoadingNote) {
-        _this.hasUnsavedChanges = true;
-        // Trigger debounced auto-save on content change
-        _this.triggerDebouncedAutoSave();
-      }
-    });
-    this.editor.subscribe('editablePaste', function(event){
-      if(event.target.innerText !== ''){
-        _this.$store.commit({type: 'setCharactersCount', count: event.target.innerText.length});
-        // Mark as having unsaved changes (skip during note loading)
-        if (!_this.isLoadingNote) {
-          _this.$store.commit({type: 'updateContent', content: _this.editor.getContent(0)});
-          _this.hasUnsavedChanges = true;
-          // Trigger debounced auto-save on paste
-          _this.triggerDebouncedAutoSave();
-        }
-      }
-    });
+    this.atomAdapter = markRaw(createTextEditorAtomAdapter({
+      root: this.editor.elements[0],
+      onContentReplaced: () => this.editor.checkContentChanged(this.editor.elements[0]),
+      onChange: this.onTextContentChanged,
+      onSelection: this.updateAtomStatuses,
+      explain: message => toastService.show(message)
+    }));
+    this.updateAtomStatuses();
+    this.$store.commit({type: 'updateRawText', content: this.atomAdapter.text()});
+    this.$store.commit({type: 'setCharactersCount', count: this.atomAdapter.text().length});
     
     // Load note if ID exists
     if(this.id !== ''){
@@ -347,6 +364,27 @@ export default {
     }
   },
   methods: {
+    preserveAtomSelection(event) {
+      this.atomAdapter?.rememberSelection();
+      event.preventDefault();
+    },
+    updateAtomStatuses() {
+      if (!this.atomAdapter) return;
+      this.atomStatuses = Object.fromEntries(this.textAtomActions.map(action =>
+        [action.name, this.atomAdapter.actionStatus(action.name)]));
+    },
+    onTextContentChanged(content, text) {
+      if (this.isUnmounted) return;
+      this.$store.commit({type: 'updateContent', content});
+      this.$store.commit({type: 'updateRawText', content: text});
+      this.$store.commit({type: 'setCharactersCount', count: text.length});
+      if (!this.isLoadingNote) {
+        this.$store.commit({type: 'updateLock', updateLock: true});
+        this.runEditTimeout();
+        this.hasUnsavedChanges = true;
+        this.triggerDebouncedAutoSave();
+      }
+    },
     consumePrefetchedNote(noteId) {
       const prefetchedNote = this.$store.getters.prefetchedNote;
       if (!prefetchedNote || prefetchedNote.id !== noteId) {
@@ -357,21 +395,24 @@ export default {
       return prefetchedNote;
     },
     applyLoadedNote(note, cacheResponse = false) {
+      if (this.isUnmounted || (note.id && note.id !== this.id)) return;
+      this.$store.commit({ type: 'setNoteMetadata', note: { ...note, id: note.id || this.id } });
       const noteType = resolveNoteType(note);
       this.$store.commit({type: 'updateNoteType', noteType: noteType});
       if (noteType === 'sheet') {
         this.isSheetEditable = true;
         this.sheetRows = extractSheetRows(note.content);
         this.$store.commit({type: 'updateContent', content: ''});
-        this.editor.setContent('', 0);
+        this.atomAdapter.replaceContent('');
         this.$store.commit({type: 'setCharactersCount', count: 0});
       } else {
         this.isSheetEditable = false;
-        const content = extractNoteTextContent(note.content);
+        const content = serializeEditorContent(parseEditorContent(extractNoteTextContent(note.content)));
         this.sheetRows = [];
         this.$store.commit({type: 'updateContent', content: content});
-        this.editor.setContent(content, 0);
-        this.$store.commit({type: 'setCharactersCount', count: this.editor.elements[0].innerText.length});
+        this.atomAdapter.replaceContent(content);
+        this.$store.commit({type: 'updateRawText', content: this.atomAdapter.text()});
+        this.$store.commit({type: 'setCharactersCount', count: this.atomAdapter.text().length});
       }
       this.$store.commit({type: "updateIfError", error: false});
       this.$store.commit({type: 'updateName', name: note.humanName});
@@ -384,7 +425,11 @@ export default {
       this.isProgrammaticTitleUpdate = false;
       this.hasUnsavedChanges = false;
       if (cacheResponse) {
-        cacheNote({ ...note, id: note.id || this.id });
+        cacheNote({
+          ...note,
+          ...(noteType === 'note' ? { content: this.atomAdapter.serialize() } : {}),
+          id: note.id || this.id
+        });
       }
     },
     applyPrefetchedNote(noteId) {
@@ -408,8 +453,17 @@ export default {
           clearTimeout(this.autoSaveDebounceTimer);
           this.autoSaveDebounceTimer = null;
         }
+        this.focusLoadedNote(noteId);
       });
       return true;
+    },
+    focusLoadedNote(noteId) {
+      this.$nextTick(() => {
+        if (this.isUnmounted || this.id !== noteId || this.noteType !== 'note' || this.isLoadingNote) {
+          return;
+        }
+        this.editor?.elements[0]?.focus({ preventScroll: true });
+      });
     },
     handleClickOutsideFab(event) {
       if (this.fabOpen && this.$refs.fab && !this.$refs.fab.contains(event.target)) {
@@ -444,7 +498,7 @@ export default {
       this.hasUnsavedChanges = false;
 
       if (this.editor) {
-        this.editor.setContent('', 0);
+        this.atomAdapter.replaceContent('');
       }
 
       if (normalizedType === 'sheet') {
@@ -489,36 +543,44 @@ export default {
     },
     loadNote(noteId, { useCache = true } = {}) {
       if (noteId && this.editor) {
+        const session = getNoteSession(noteId);
         const requestId = ++this.loadRequestId;
         this.isLoadingNote = true;
         const cachedNote = useCache ? getCachedNote(noteId) : null;
+        let noteLoaded = Boolean(cachedNote);
         if (cachedNote) {
           this.applyLoadedNote(cachedNote);
         }
-        this.noteService.getNote(noteId)
+        return this.noteService.getNote(noteId)
           .then(note => {
-            if (this.isUnmounted || requestId !== this.loadRequestId) {
+            if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
               return;
             }
             this.applyLoadedNote(note, true);
+            noteLoaded = true;
           }).catch(() => {
-            if (this.isUnmounted || requestId !== this.loadRequestId) {
+            if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
               return;
             }
+            this.$store.commit({ type: 'updateIfError', error: true });
             if (!cachedNote) {
-              toastService.error('Error loading note');
+              toastService.error(t('editor.loadError'));
             }
           }).finally(() => {
-            if (this.isUnmounted || requestId !== this.loadRequestId) {
+            if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
               return;
             }
             // Defer so async MediumEditor events still see isLoadingNote === true
             this.$nextTick(() => {
+              if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) return;
               this.isLoadingNote = false;
               this.hasUnsavedChanges = false;
               if (this.autoSaveDebounceTimer) {
                 clearTimeout(this.autoSaveDebounceTimer);
                 this.autoSaveDebounceTimer = null;
+              }
+              if (noteLoaded) {
+                this.focusLoadedNote(noteId);
               }
             });
           });
@@ -533,8 +595,18 @@ export default {
       this.loadNote(this.id, { useCache: false });
     },
     save: function () {
+      if (this.isUnmounted) return;
+      const ownerId = this.id;
+      const session = getNoteSession(ownerId);
+      const ownerTabId = this.$store.getters.activeTabId;
+      const ownerBucketId = this.bucketId;
+      const ownerTimeout = this.$store.getters.lastTimeoutClearedAt;
+      const canApply = () => !this.isUnmounted && this.id === ownerId &&
+        this.$store.getters.activeTabId === ownerTabId && this.bucketId === ownerBucketId &&
+        this.$store.getters.lastTimeoutClearedAt === ownerTimeout &&
+        (!ownerId || isNoteSessionActive(ownerId, session));
       if (this.isReadOnlySheet) {
-        toastService.warning('Sheet notes are read-only');
+        toastService.warning(t('editor.readOnly'));
         return;
       }
       // Reset auto-save debounce timer when user manually saves
@@ -549,26 +621,27 @@ export default {
       if (titleValue) {
         const content = this.noteType === 'sheet'
           ? serializeSheetRows(this.sheetRows)
-          : this.editor.getContent(0);
+          : this.atomAdapter.serialize();
         const rawContent = this.noteType === 'sheet'
           ? stringifySheetRows(this.sheetRows)
-          : this.editor.elements[0].innerText;
+          : this.atomAdapter.text();
         const hasContent = this.noteType === 'sheet'
           ? hasSheetContent(this.sheetRows)
-          : this.$store.getters.count > 0;
+          : rawContent.trim().length > 0;
 
         if (!hasContent) {
-          toastService.warning(this.noteType === 'sheet'
-            ? 'Add some sheet data before saving'
-            : 'Add some note text before saving');
+          toastService.warning(t(this.noteType === 'sheet'
+            ? 'editor.addSheetData'
+            : 'editor.addNoteText'));
           return;
         }
         this.$store.commit({type: 'updateIsSaving', isSaving: true});
         if (this.$store.getters.id) {
           this.noteService.saveNote(this.id, titleValue, content, rawContent, this.noteType)
           .then((r) => {
+            if (!canApply()) return;
             if(r.ok){
-              toastService.success('Note saved!');
+              toastService.success(t('editor.saved'));
               const now = new Date();
               this.$store.commit({type: 'updateLastSavedAt', lastSavedAt: `${now.toISOString()}`});
               // Update the title in store after saving
@@ -580,17 +653,20 @@ export default {
              // Emit event to parent to reload notes list
              this.$emit('note-saved');
            } else {
-             toastService.error(`A server responded with non-success code: ${r.status}`);
+             toastService.error(t('editor.serverError', { status: r.status }));
            }
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           }).catch(() => {
-           toastService.error('An unexpected error occurred, reload the page');
+           if (!canApply()) return;
+           toastService.error(t('editor.unexpectedError'));
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           });
         } else {
           this.noteService.addNote(this.bucketId, titleValue, content, rawContent, this.noteType).then((r) => {
+           if (!canApply()) return;
            if(r.ok){
              r.json().then(json => {
+               if (!canApply()) return;
                const id = json.payload.id;
                this.$store.commit({type: 'updateId', id: id});
                this.$store.commit({type: 'updateName', name: titleValue});
@@ -608,32 +684,33 @@ export default {
                // Emit event to parent to reload notes list
                this.$emit('note-saved');
              });
-             toastService.success('Note created!')
+             toastService.success(t('editor.created'))
            } else {
-             toastService.error(`A server responded with non-success code: ${r.status}`);
+             toastService.error(t('editor.serverError', { status: r.status }));
            }
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           }).catch(() => {
-           toastService.error('An unexpected error occurred, reload the page');
+           if (!canApply()) return;
+           toastService.error(t('editor.unexpectedError'));
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           });
         }
       } else {
-        toastService.warning('It is a damn good idea to add a title!')
+        toastService.warning(t('editor.addTitle'))
       }
     },
     clearAll: function () {
       if (this.isReadOnlySheet) {
         return;
       }
-      toastService.show('Cleared!')
+      toastService.show(t('editor.cleared'))
       if (this.noteType === 'sheet') {
         this.sheetRows = createEmptySheetRows();
         this.onSheetChanged();
         return;
       }
       this.$store.commit({type: 'setCharactersCount', count: 0});
-      this.editor.resetContent();
+      this.atomAdapter.clear();
     },
     runAutoSaveJob: function() {
       const autoSaveJobId = setInterval(() => {
@@ -669,6 +746,7 @@ export default {
     },
     
     performAutoSave() {
+      if (this.isUnmounted) return;
       if (this.isReadOnlySheet) {
         return;
       }
@@ -686,7 +764,7 @@ export default {
       // Check if editor has content
       const hasContent = this.noteType === 'sheet'
         ? hasSheetContent(this.sheetRows)
-        : this.$store.getters.count > 0;
+        : this.atomAdapter.text().trim().length > 0;
       if (!hasContent) {
         return;
       }
@@ -713,11 +791,12 @@ export default {
       
       // Show feedback
       toastService.show(
-        this.autoSaveEnabled ? 'Auto-save enabled' : 'Auto-save disabled'
+        t(this.autoSaveEnabled ? 'status.autoSaveEnabled' : 'status.autoSaveDisabled')
       );
     },
     runEditTimeout: function(){
       setTimeout(() => {
+        if (this.isUnmounted) return;
         this.$store.commit({type: 'updateLock', updateLock: false});
       }, 5000);
     }
@@ -838,7 +917,7 @@ export default {
 /* FAB (Floating Action Button) - CSS-only implementation */
 .fixed-action-btn {
   position: fixed;
-  bottom: 60px;
+  bottom: calc(var(--status-bar-height, 0px) + 12px);
   right: 24px;
   z-index: 998;
 }

@@ -20,6 +20,7 @@ export class URLBasedBootStrategy {
   execute({ loadNotes, scrollToNote, restorePinnedTabs }) {
     return this.noteService.getNote(this.noteId)
       .then(note => {
+        if (this.cancelled) return;
         this.store.commit({ type: 'setPrefetchedNote', note: { ...note, id: note.id || this.noteId } });
 
         if (note.bucketId && note.bucketId !== this.store.getters.bucketUuid) {
@@ -51,6 +52,7 @@ export class URLBasedBootStrategy {
         }
       })
       .catch(() => {
+        if (this.cancelled) return;
         this.store.commit({ type: 'clearPrefetchedNote' });
         this.store.commit({ type: 'updateId', id: this.noteId });
         this.store.commit({ type: 'updateNoteType', noteType: 'note' });
