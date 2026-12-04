@@ -244,6 +244,7 @@
           ref="editor"
           @note-saved="onNoteSaved"
           @open-attachments="attachmentBladeOpen = true"
+          @open-pdf-export="openPdfExport"
         />
         <SheetEditor
           v-else-if="showEditor"
@@ -251,6 +252,7 @@
           ref="sheetEditor"
           @note-saved="onNoteSaved"
           @open-attachments="attachmentBladeOpen = true"
+          @open-pdf-export="openPdfExport"
         />
       </main>
       <AttachmentBlade
@@ -267,6 +269,8 @@
       @close="closeSearch"
       @note-selected="onSearchNoteSelected"
     />
+    <PdfExportDialog v-if="pdfExportNote" :note="pdfExportNote" :blocked="pdfExportBlocked"
+      @close="pdfExportNote = null" @attached="refreshExportAttachments" />
 
     <ConfirmDialog
       :visible="showDeleteConfirm"
@@ -300,7 +304,9 @@ import packageJson from '/package.json';
 import UnauthorizedException from "../exceptions/UnauthorizedException";
 import { resolveNoteType } from '@/services/noteContentService';
 import { createBootStrategy } from '@/services/bootStrategy';
-import { clearAllNoteCache, clearNoteCache, getCachedNote } from '@/services/noteCacheService';
+import { clearAllNoteCache, clearNoteCache, getCachedNote, getNoteSession } from '@/services/noteCacheService';
+import PdfExportDialog from '../editor/PdfExportDialog.vue';
+import { captureEditorPrint } from '@/services/pdfExportService';
 
 const pageSize = 15;
 const NEW_NOTE_TAB_ID = '__new_note__';
@@ -325,9 +331,17 @@ export default {
     OrderSwitch,
     SearchOverlay,
     InfiniteScrollLoader,
-    AttachmentBlade
+    AttachmentBlade,
+    PdfExportDialog
   },
   computed: {
+    pdfExportBlocked() {
+      const editor = this.$refs.sheetEditor || this.$refs.editor;
+      return !editor || editor.isLoadingNote || !this.showEditor || !this.$store.getters.id || this.$store.state.editorHasUnsavedChanges ||
+        this.$store.getters.isSaving || this.$store.getters.errorLoadingNote ||
+        this.$store.getters.authLoading || this.$store.getters.bucketsLoading ||
+        Boolean(this.$store.getters.loadingError);
+    },
     attachmentBladeOpen: {
       get() {
         return this.$store.getters.attachmentBladeOpen;
@@ -389,6 +403,7 @@ export default {
     }
   },
   mounted: function () {
+    window.addEventListener('keydown', this.handlePrintShortcut, true);
     window.addEventListener(USER_ACTIVITY_EVENT_NAME, this.onExternalActivity);
     this.loggedIn = this.$store.getters.loggedIn;
     const routeId = this.routeNoteId;
@@ -450,6 +465,8 @@ export default {
     this.scheduleInactivityAutoClose();
   },
   beforeUnmount() {
+    if (this.bootStrategy) this.bootStrategy.cancelled = true;
+    window.removeEventListener('keydown', this.handlePrintShortcut, true);
     window.removeEventListener(USER_ACTIVITY_EVENT_NAME, this.onExternalActivity);
     this.clearInactivityAutoClose();
     // Clear infinite loader timer
@@ -492,10 +509,14 @@ export default {
       inactivityTimeoutId: null,
       lastPointerActivityAt: 0,
       lastInactivityResetAt: 0,
-      bootStrategy: null
+      bootStrategy: null,
+      pdfExportNote: null,
+      openingPdfExport: false
     }
   },
   watch: {
+    editorInstanceKey() { this.pdfExportNote = null; },
+    showEditor(value) { if (!value) this.pdfExportNote = null; },
     '$store.getters.drawerOpen'(newVal) {
       if (newVal && !this.isDrawerOpen) {
         this.openDrawer();
@@ -508,6 +529,33 @@ export default {
     }
   },
   methods: {
+    handlePrintShortcut(event) {
+      captureEditorPrint(event, this.showEditor && !this.showSearchOverlay, this.openPdfExport);
+    },
+    async openPdfExport() {
+      if (this.pdfExportNote || this.openingPdfExport || !this.showEditor) return;
+      this.openingPdfExport = true;
+      const key = this.editorInstanceKey;
+      try {
+        const editor = this.$refs.sheetEditor || this.$refs.editor;
+        if (!editor || editor.isLoadingNote || editor.isUnmounted) return;
+        await editor.preparePdfExport?.();
+        await this.$nextTick();
+        if (key !== this.editorInstanceKey || !this.showEditor) return;
+        if (this.pdfExportBlocked || editor.hasUnsavedChanges) {
+          toastService.warning(this.$t('pdf.saveFirst'));
+          return;
+        }
+        this.pdfExportNote = { id: this.$store.getters.id, title: this.$store.getters.name };
+      } finally {
+        this.openingPdfExport = false;
+      }
+    },
+    refreshExportAttachments() {
+      // Reopening the blade reloads its server-authoritative list.
+      this.attachmentBladeOpen = false;
+      this.$nextTick(() => { this.attachmentBladeOpen = true; });
+    },
     clearInactivityAutoClose() {
       if (this.inactivityTimeoutId !== null) {
         clearTimeout(this.inactivityTimeoutId);
@@ -714,12 +762,15 @@ export default {
         for(let i in bucketsPayload.payload){
           this.buckets.push({
             id: bucketsPayload.payload[i].bucketId,
-            text: bucketsPayload.payload[i].bucketName
+            text: bucketsPayload.payload[i].bucketName,
+            encrypted: typeof bucketsPayload.payload[i].encrypted === 'boolean' ? bucketsPayload.payload[i].encrypted : null
           });
         }
+        this.$store.commit({ type: 'setBucketEncryption', buckets: this.buckets });
       }
     },
     onBucketSelectChange: function(e){
+      if (this.bootStrategy) this.bootStrategy.cancelled = true;
       const select = e.target;
       const bucketName = select.options[select.selectedIndex].text;
       const bucketUuid = select.value;
@@ -743,6 +794,7 @@ export default {
       this.loadNotes();
     },
     loadNoteIntoEditor(note) {
+      if (this.bootStrategy) this.bootStrategy.cancelled = true;
       // Reset inactivity counter on user interaction
       this.$store.commit('resetInactivityCounter');
       
@@ -788,14 +840,18 @@ export default {
       if (pinnedNoteIds.length === 0) {
         return;
       }
+      const session = getNoteSession(activeNoteId);
+      const bucketId = this.bucketId;
 
       Promise.allSettled(
         pinnedNoteIds.map(noteId => this.noteService.getNote(noteId)
           .then(note => ({
             id: noteId,
-            title: note.humanName
+            title: note.humanName,
+            bucketId: note.bucketId
           })))
       ).then(results => {
+        if (!this.loggedIn || this.bucketId !== bucketId || getNoteSession(activeNoteId) !== session) return;
         const restoredTabs = results
           .filter(result => result.status === 'fulfilled')
           .map(result => result.value);
@@ -818,6 +874,7 @@ export default {
       this.createNewNoteAndCloseNav();
     },
     createNewNote() {
+      if (this.bootStrategy) this.bootStrategy.cancelled = true;
       this.$store.commit('resetInactivityCounter');
       this.$store.commit({type: 'updateId', id: ''});
       this.$store.commit({type: 'updateNoteType', noteType: this.$store.getters.draftNoteType});

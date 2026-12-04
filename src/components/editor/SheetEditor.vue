@@ -54,6 +54,12 @@
             </button>
           </li>
           <li>
+            <button @click.stop="$emit('open-pdf-export')" :disabled="isLoadingNote || $store.getters.errorLoadingNote || $store.getters.isSaving"
+              :aria-label="$t('pdf.title')" :title="$t('pdf.title')" class="btn-floating floating-btn-orange toolbar-icon">
+              <span class="material-symbols-outlined fab-icon">print</span>
+            </button>
+          </li>
+          <li>
             <button
               @click.stop="toggleAutoSave"
               class="btn-floating toolbar-icon"
@@ -171,7 +177,7 @@ import { createSheetLabels } from '@/i18n/editorLabels';
 import NoteService from '@/services/noteService';
 import Preloader from '@/components/molecules/Preloader';
 import { toastService } from '@/services/toastService';
-import { cacheNote, clearNoteCache, getCachedNote } from '@/services/noteCacheService';
+import { cacheNote, clearNoteCache, getCachedNote, getNoteSession, isNoteSessionActive } from '@/services/noteCacheService';
 import SheetMaskedCellComponent from './components/SheetMaskedCellComponent.vue';
 import SheetMaskToolbarComponent from './components/SheetMaskToolbarComponent.vue';
 import SheetMaskedCellAdapter, { resolveRenderedSheetCell } from './adapters/sheetMaskedCellAdapter';
@@ -212,7 +218,7 @@ export default {
   components: {
     Preloader, SheetMaskedCellComponent, SheetMaskToolbarComponent
   },
-  emits: ['note-saved', 'open-attachments'],
+  emits: ['note-saved', 'open-attachments', 'open-pdf-export'],
   computed: {
     sheetLabels: createSheetLabels,
     id: {
@@ -373,10 +379,15 @@ export default {
       this.attachSheetPasteListener();
     });
   },
-  unmounted() {
+  beforeUnmount() {
     this.$store.commit('setEditorHasUnsavedChanges', false);
+    this.$store.commit({ type: 'updateIsSaving', isSaving: false });
     this.maskedCellAdapter?.destroy();
     this.isUnmounted = true;
+    this.undoSnapshots = [];
+    this.sheetRows = [];
+    this.maskedCells = Object.create(null);
+    this.noteTitle = '';
     this.loadRequestId += 1;
     document.removeEventListener('click', this.handleClickOutsideFab);
     document.removeEventListener('click', this.closeContextMenu);
@@ -395,6 +406,12 @@ export default {
     this.$store.commit({ type: 'updateIntervalId', autoSaveJobId: 0 });
   },
   methods: {
+    async preparePdfExport() {
+      this.maskedCellAdapter?.close();
+      const grid = this.$refs.sheetEditor;
+      if (grid?.inputBoxShow || grid?.inputBoxChanged) grid.inputBoxComplete();
+      await this.$nextTick();
+    },
     markPendingCellEdit(event) {
       if (!this.isLoadingNote && event.target?.matches('.input-box, .sheet-masked-cell-component input')) {
         this.hasUnsavedChanges = true;
@@ -410,6 +427,8 @@ export default {
       return prefetchedNote;
     },
     applyLoadedNote(note, cacheResponse = false) {
+      if (this.isUnmounted || (note.id && note.id !== this.id)) return;
+      this.$store.commit({ type: 'setNoteMetadata', note: { ...note, id: note.id || this.id } });
       this.$store.commit({ type: 'updateNoteType', noteType: resolveNoteType(note) });
       const sheetState = extractSheetState(note.content);
       this.maskedCellAdapter?.close(false);
@@ -490,6 +509,7 @@ export default {
       this.initializeUndoHistory();
     },
     syncSheetMetrics() {
+      if (this.isUnmounted) return;
       const normalizedRows = sanitizeSheetRows(this.sheetRows, this.sheetColumns);
       this.sheetRows = normalizedRows.length > 0 ? normalizedRows : [this.createEmptyRow()];
       ensureSheetRowIds(this.sheetRows);
@@ -682,12 +702,14 @@ export default {
       this.hasUnsavedChanges = false;
     },
     onSheetChanged() {
+      if (this.isUnmounted) return;
       if (this.isLoadingNote) {
         return;
       }
       this.finalizeSheetMutation();
     },
     finalizeSheetMutation({ checkRowExpansion = true } = {}) {
+      if (this.isUnmounted) return;
       this.sheetRows = sanitizeSheetRows(this.sheetRows, this.sheetColumns);
       this.$store.commit('resetInactivityCounter');
       this.syncSheetMetrics();
@@ -831,32 +853,35 @@ export default {
       });
     },
     loadNote(noteId, { useCache = true } = {}) {
+      const session = getNoteSession(noteId);
       const requestId = ++this.loadRequestId;
       this.isLoadingNote = true;
       const cachedNote = useCache ? getCachedNote(noteId) : null;
       if (cachedNote) {
         this.applyLoadedNote(cachedNote);
       }
-      this.noteService.getNote(noteId)
+      return this.noteService.getNote(noteId)
         .then(note => {
-          if (this.isUnmounted || requestId !== this.loadRequestId) {
+          if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
             return;
           }
           this.applyLoadedNote(note, true);
         })
         .catch(() => {
-          if (this.isUnmounted || requestId !== this.loadRequestId) {
+          if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
             return;
           }
+          this.$store.commit({ type: 'updateIfError', error: true });
           if (!cachedNote) {
             toastService.error(t('editor.loadError'));
           }
         })
         .finally(() => {
-          if (this.isUnmounted || requestId !== this.loadRequestId) {
+          if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
             return;
           }
           this.$nextTick(() => {
+            if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) return;
             this.isLoadingNote = false;
             this.hasUnsavedChanges = false;
             if (this.autoSaveDebounceTimer) {
@@ -875,6 +900,16 @@ export default {
         this.loadNote(this.id, { useCache: false });
     },
     save() {
+      if (this.isUnmounted) return;
+      const ownerId = this.id;
+      const session = getNoteSession(ownerId);
+      const ownerTabId = this.$store.getters.activeTabId;
+      const ownerBucketId = this.bucketId;
+      const ownerTimeout = this.$store.getters.lastTimeoutClearedAt;
+      const canApply = () => !this.isUnmounted && this.id === ownerId &&
+        this.$store.getters.activeTabId === ownerTabId && this.bucketId === ownerBucketId &&
+        this.$store.getters.lastTimeoutClearedAt === ownerTimeout &&
+        (!ownerId || isNoteSessionActive(ownerId, session));
       if (this.autoSaveDebounceTimer) {
         clearTimeout(this.autoSaveDebounceTimer);
         this.autoSaveDebounceTimer = null;
@@ -902,6 +937,7 @@ export default {
         : this.noteService.addNote(this.bucketId, titleValue, content, rawContent, this.noteType);
 
       request.then(async response => {
+        if (!canApply()) return;
         if (!response.ok) {
           toastService.error(t('editor.serverError', { status: response.status }));
           return;
@@ -909,6 +945,7 @@ export default {
 
         if (!this.$store.getters.id) {
           const json = await response.json();
+          if (!canApply()) return;
           const id = json.payload.id;
           this.$store.commit({ type: 'updateId', id });
           this.$store.commit({ type: 'updateDraftNoteType', noteType: 'note' });
@@ -929,8 +966,10 @@ export default {
         this.hasUnsavedChanges = false;
         this.$emit('note-saved');
       }).catch(() => {
+        if (!canApply()) return;
         toastService.error(t('editor.unexpectedError'));
       }).finally(() => {
+        if (this.isUnmounted || (ownerId && this.id !== ownerId)) return;
         this.$store.commit({ type: 'updateIsSaving', isSaving: false });
       });
     },
@@ -967,6 +1006,7 @@ export default {
       }, AUTO_SAVE_DEBOUNCE_MS);
     },
     performAutoSave() {
+      if (this.isUnmounted) return;
       if (!this.hasUnsavedChanges) {
         return;
       }

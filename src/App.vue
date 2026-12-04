@@ -194,6 +194,13 @@ export default {
           description: this.$t('discovery.attachmentsDescription'),
           position: 'left'
         });
+        discoveries.push({
+          id: 'pdf_export_discovery',
+          targetSelector: '#create_floating_btn',
+          title: this.$t('discovery.pdfTitle'),
+          description: this.$t('discovery.pdfDescription'),
+          position: 'left'
+        });
       }
 
       if (this.$store.getters.editorTabs.length > 0) {

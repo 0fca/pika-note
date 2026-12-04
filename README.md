@@ -12,6 +12,25 @@ PikaNote has the following features at the moment:
 - [x] Note are dynamically formatted from MD to visual form,
 - [x] It allows clicking links while viewning saved note.
 
+## PDF exports and local snapshots
+
+Use the editor tools menu or Ctrl+P (also Cmd+P) to export a saved note or sheet.
+Save drafts and pending edits first; export does not save them. Download is the
+default. Alternatively store the PDF in the source note's Pika Core bucket, with
+an optional attachment. Masked saved fields require explicit consent to export
+their real values as plaintext. Close the dialog to cancel. Failed operations
+are retried only explicitly; an attachment-pending result retries attachment to
+the already stored file. Temporary exports expire on the API (15 minutes by default).
+PDF data is never added to browser note snapshots.
+
+Note snapshots retain the existing two-day TTL only for buckets explicitly
+reported as unencrypted. Closing an editor tab (including replacement, bucket
+switch and inactivity) removes encrypted or unknown snapshots. Switching between
+still-open pinned tabs is not closure. Startup discards leftover encrypted and
+unknown snapshots, including legacy records without encryption metadata; logout
+and deletion retain their hard invalidations. This is local application-tab
+cleanup, not cross-device coordination or a guarantee of physical memory erasure.
+
 ## Localization
 
 The UI supports English, Polish and Ukrainian. The first supported browser language

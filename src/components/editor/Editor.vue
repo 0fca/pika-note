@@ -61,6 +61,12 @@
             </button>
           </li>
           <li>
+            <button @click.stop="$emit('open-pdf-export')" :disabled="isLoadingNote || $store.getters.errorLoadingNote || $store.getters.isSaving"
+              :aria-label="$t('pdf.title')" :title="$t('pdf.title')" class="btn-floating floating-btn-orange toolbar-icon">
+              <span class="material-symbols-outlined fab-icon">print</span>
+            </button>
+          </li>
+          <li>
             <button 
               @click.stop="toggleAutoSave" 
               class="btn-floating toolbar-icon"
@@ -145,7 +151,7 @@ import NoteService from "@/services/noteService";
 import MediumEditor from "medium-editor";
 import Preloader from "@/components/molecules/Preloader";
 import { toastService } from '@/services/toastService';
-import { cacheNote, clearNoteCache, getCachedNote } from '@/services/noteCacheService';
+import { cacheNote, clearNoteCache, getCachedNote, getNoteSession, isNoteSessionActive } from '@/services/noteCacheService';
 import { createEditorAtomExtensions } from './extensions/editorAtomExtensions';
 import { createTextEditorAtomAdapter } from './adapters/textEditorAtomAdapter';
 import { parseEditorContent, serializeEditorContent } from '@/services/editorAtomContentService';
@@ -165,7 +171,7 @@ export default {
   components: {
     Preloader
   },
-  emits: ['note-saved', 'open-attachments'],
+  emits: ['note-saved', 'open-attachments', 'open-pdf-export'],
   computed: {
     sheetLabels: createSheetLabels,
     id: {
@@ -292,8 +298,9 @@ export default {
       }
     })
   },
-  unmounted() {
+  beforeUnmount() {
     this.$store.commit('setEditorHasUnsavedChanges', false);
+    this.$store.commit({ type: 'updateIsSaving', isSaving: false });
     this.isUnmounted = true;
     this.loadRequestId += 1;
     document.removeEventListener('click', this.handleClickOutsideFab);
@@ -305,6 +312,8 @@ export default {
       this.atomAdapter?.destroy();
       this.editor.destroy();
     }
+    this.sheetRows = [];
+    this.noteTitle = '';
     const id = this.$store.getters.autoSaveJobId;
     clearInterval(id);
     this.$store.commit({type: 'updateIntervalId', autoSaveJobId: 0});
@@ -365,6 +374,7 @@ export default {
         [action.name, this.atomAdapter.actionStatus(action.name)]));
     },
     onTextContentChanged(content, text) {
+      if (this.isUnmounted) return;
       this.$store.commit({type: 'updateContent', content});
       this.$store.commit({type: 'updateRawText', content: text});
       this.$store.commit({type: 'setCharactersCount', count: text.length});
@@ -385,6 +395,8 @@ export default {
       return prefetchedNote;
     },
     applyLoadedNote(note, cacheResponse = false) {
+      if (this.isUnmounted || (note.id && note.id !== this.id)) return;
+      this.$store.commit({ type: 'setNoteMetadata', note: { ...note, id: note.id || this.id } });
       const noteType = resolveNoteType(note);
       this.$store.commit({type: 'updateNoteType', noteType: noteType});
       if (noteType === 'sheet') {
@@ -531,6 +543,7 @@ export default {
     },
     loadNote(noteId, { useCache = true } = {}) {
       if (noteId && this.editor) {
+        const session = getNoteSession(noteId);
         const requestId = ++this.loadRequestId;
         this.isLoadingNote = true;
         const cachedNote = useCache ? getCachedNote(noteId) : null;
@@ -540,24 +553,26 @@ export default {
         }
         return this.noteService.getNote(noteId)
           .then(note => {
-            if (this.isUnmounted || requestId !== this.loadRequestId) {
+            if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
               return;
             }
             this.applyLoadedNote(note, true);
             noteLoaded = true;
           }).catch(() => {
-            if (this.isUnmounted || requestId !== this.loadRequestId) {
+            if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
               return;
             }
+            this.$store.commit({ type: 'updateIfError', error: true });
             if (!cachedNote) {
               toastService.error(t('editor.loadError'));
             }
           }).finally(() => {
-            if (this.isUnmounted || requestId !== this.loadRequestId) {
+            if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
               return;
             }
             // Defer so async MediumEditor events still see isLoadingNote === true
             this.$nextTick(() => {
+              if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) return;
               this.isLoadingNote = false;
               this.hasUnsavedChanges = false;
               if (this.autoSaveDebounceTimer) {
@@ -580,6 +595,16 @@ export default {
       this.loadNote(this.id, { useCache: false });
     },
     save: function () {
+      if (this.isUnmounted) return;
+      const ownerId = this.id;
+      const session = getNoteSession(ownerId);
+      const ownerTabId = this.$store.getters.activeTabId;
+      const ownerBucketId = this.bucketId;
+      const ownerTimeout = this.$store.getters.lastTimeoutClearedAt;
+      const canApply = () => !this.isUnmounted && this.id === ownerId &&
+        this.$store.getters.activeTabId === ownerTabId && this.bucketId === ownerBucketId &&
+        this.$store.getters.lastTimeoutClearedAt === ownerTimeout &&
+        (!ownerId || isNoteSessionActive(ownerId, session));
       if (this.isReadOnlySheet) {
         toastService.warning(t('editor.readOnly'));
         return;
@@ -614,6 +639,7 @@ export default {
         if (this.$store.getters.id) {
           this.noteService.saveNote(this.id, titleValue, content, rawContent, this.noteType)
           .then((r) => {
+            if (!canApply()) return;
             if(r.ok){
               toastService.success(t('editor.saved'));
               const now = new Date();
@@ -631,13 +657,16 @@ export default {
            }
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           }).catch(() => {
+           if (!canApply()) return;
            toastService.error(t('editor.unexpectedError'));
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           });
         } else {
           this.noteService.addNote(this.bucketId, titleValue, content, rawContent, this.noteType).then((r) => {
+           if (!canApply()) return;
            if(r.ok){
              r.json().then(json => {
+               if (!canApply()) return;
                const id = json.payload.id;
                this.$store.commit({type: 'updateId', id: id});
                this.$store.commit({type: 'updateName', name: titleValue});
@@ -661,6 +690,7 @@ export default {
            }
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           }).catch(() => {
+           if (!canApply()) return;
            toastService.error(t('editor.unexpectedError'));
            this.$store.commit({type: 'updateIsSaving', isSaving: false});
           });
@@ -716,6 +746,7 @@ export default {
     },
     
     performAutoSave() {
+      if (this.isUnmounted) return;
       if (this.isReadOnlySheet) {
         return;
       }
@@ -765,6 +796,7 @@ export default {
     },
     runEditTimeout: function(){
       setTimeout(() => {
+        if (this.isUnmounted) return;
         this.$store.commit({type: 'updateLock', updateLock: false});
       }, 5000);
     }

@@ -2,6 +2,57 @@ const NOTE_CACHE_PREFIX = 'pika-note:note-cache:';
 const LEGACY_NOTE_CONTENT_KEY = 'content';
 const LEGACY_SHEET_UNDO_KEY = 'pika-note-sheet-editor-undo-snapshots';
 const CACHE_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+const sessions = new Map();
+const metadata = new Map();
+let nextSession = 0;
+
+export function openNoteSession(noteId, details = {}) {
+  if (!noteId) return null;
+  if (!sessions.get(noteId)) sessions.set(noteId, ++nextSession);
+  setNoteCacheMetadata(noteId, details);
+  return sessions.get(noteId);
+}
+
+export function getNoteSession(noteId) {
+  return sessions.get(noteId) || null;
+}
+
+export function isNoteSessionActive(noteId, session) {
+  return Boolean(session) && sessions.get(noteId) === session;
+}
+
+export function setNoteCacheMetadata(noteId, details = {}) {
+  if (!noteId) return;
+  const previous = metadata.get(noteId) || {};
+  metadata.set(noteId, {
+    ...previous,
+    ...(details.bucketId ? { bucketId: details.bucketId } : {}),
+    ...(Object.prototype.hasOwnProperty.call(details, 'encrypted')
+      ? { encrypted: typeof details.encrypted === 'boolean' ? details.encrypted : null } : {})
+  });
+}
+
+export function closeNoteSession(noteId, details = {}) {
+  const cached = getCachedNote(noteId);
+  const policy = { ...cached, ...metadata.get(noteId), ...details };
+  sessions.set(noteId, null);
+  metadata.delete(noteId);
+  if (policy.encrypted !== false) clearNoteCache(noteId);
+}
+
+export function reconcileNoteCacheAtStartup() {
+  clearStaleNoteCache();
+  const keys = [];
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index);
+    if (key?.startsWith(NOTE_CACHE_PREFIX)) keys.push(key);
+  }
+  keys.forEach(key => {
+    if (parseCacheRecord(localStorage.getItem(key))?.note?.encrypted !== false) {
+      localStorage.removeItem(key);
+    }
+  });
+}
 
 function getCacheTimestamp(record) {
   if (!record || typeof record.cachedAt !== 'string') {
@@ -25,14 +76,17 @@ function parseCacheRecord(value) {
   }
 }
 
-export function cacheNote(note) {
+export function cacheNote(note, session = getNoteSession(note?.id)) {
   if (!note?.id) {
     return;
   }
+  if (!isNoteSessionActive(note.id, session)) return;
+  const previous = getCachedNote(note.id);
+  const merged = { ...previous, ...note, ...metadata.get(note.id) };
 
   localStorage.setItem(`${NOTE_CACHE_PREFIX}${note.id}`, JSON.stringify({
     cachedAt: new Date().toISOString(),
-    note
+    note: merged
   }));
 }
 
@@ -63,6 +117,8 @@ export function clearNoteCache(noteId) {
 }
 
 export function clearAllNoteCache() {
+  sessions.forEach((value, key) => sessions.set(key, null));
+  metadata.clear();
   const cacheKeys = [];
 
   for (let index = 0; index < localStorage.length; index += 1) {
