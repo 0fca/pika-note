@@ -26,10 +26,11 @@ export default {
     return json(response, 'Failed to load attachments');
   },
 
-  async add(noteId, attachment) {
+  async add(noteId, attachment, signal) {
     const response = await authFetch(`${apiBaseUrl}/notes/${encodeURIComponent(noteId)}/attachments?metadataOnly=true`, {
       method: 'POST',
       credentials: 'include',
+      signal,
       retryOnUnauthorized: false,
       headers: {
         Accept: 'application/json',

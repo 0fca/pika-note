@@ -11,7 +11,9 @@ async function readJson(response, message) {
     } catch {
       // Some gateways return an empty or non-JSON error response.
     }
-    throw new Error(`${detail || message} (${response.status})`);
+    const error = new Error(`${detail || message} (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
   return response.json();
 }
@@ -23,9 +25,9 @@ export default {
     }), 'Failed to load storage buckets');
   },
 
-  async categories(bucketId) {
+  async categories(bucketId, signal) {
     return readJson(await authFetch(`${baseUrl}/Api/v1/Storage/Categories/${encodeURIComponent(bucketId)}`, {
-      credentials: 'include', headers: { Accept: 'application/json' }
+      credentials: 'include', headers: { Accept: 'application/json' }, signal
     }), 'Failed to load storage categories');
   },
 
@@ -33,7 +35,8 @@ export default {
     page = 1,
     pageSize = 10,
     search = '',
-    tag = ''
+    tag = '',
+    signal
   } = {}) {
     const params = new URLSearchParams({
       page: String(page),
@@ -46,8 +49,15 @@ export default {
     }
     return readJson(await authFetch(
       `${baseUrl}/Api/v1/Storage/Objects/${encodeURIComponent(bucketId)}/${encodeURIComponent(categoryId)}?${params}`,
-      { credentials: 'include', headers: { Accept: 'application/json' } }
+      { credentials: 'include', headers: { Accept: 'application/json' }, signal }
     ), 'Failed to load storage objects');
+  },
+
+  async objectInfo(bucketId, categoryId, objectPath, signal) {
+    return readJson(await authFetch(
+      `${baseUrl}/Api/v1/Storage/ObjectInfo/${encodeURIComponent(bucketId)}/${encodeURIComponent(categoryId)}/${encodeURIComponent(objectPath)}`,
+      { credentials: 'include', headers: { Accept: 'application/json' }, signal }
+    ), 'Failed to inspect storage object');
   },
 
   async upload(bucketId, file, uploadPath = 'notes') {
@@ -82,11 +92,10 @@ export default {
       body: formData
     });
     const uploaded = await readJson(response, 'Failed to upload file');
-    if (!uploaded.cgid || uploaded.cgid === '00000000-0000-0000-0000-000000000000' || !uploaded.targetPath) {
+    if (typeof uploaded?.targetPath !== 'string' || !uploaded.targetPath) {
       throw new Error('PikaCore did not return an uploaded file to attach');
     }
     return {
-      categoryId: uploaded.cgid,
       objectPath: uploaded.targetPath,
       displayName: file.name,
       size: file.size,
