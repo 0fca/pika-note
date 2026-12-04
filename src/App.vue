@@ -7,7 +7,7 @@
             <div class="nav-left">
               <!-- Desktop: logo -->
               <router-link to="/" class="nav-brand hide-on-med-and-down">
-                <img src="./assets/pikacloud_note.svg" height="40px" alt="Pika Note" />
+                <img src="./assets/pikacloud_note.svg" width="1010" height="250" loading="eager" decoding="async" fetchpriority="high" alt="Pika Note" />
               </router-link>
               <!-- Mobile: hamburger -->
               <button id="hamburger" class="nav-hamburger hide-on-large-only" @click.prevent.stop="toggleDrawer">
@@ -129,6 +129,13 @@
       </div>
     </footer>
     <ToastContainer />
+    <AppUpdatePrompt
+      :update="availableUpdate"
+      :unsaved="$store.state.editorHasUnsavedChanges"
+      :saving="$store.getters.isSaving"
+      @later="updateService.defer()"
+      @update="applyAppUpdate"
+    />
     <LoadingOverlay
       :visible="overlayVisible"
       :needs-login="showLoginPrompt"
@@ -147,6 +154,8 @@ import LoadingOverlay from './components/workspace/LoadingOverlay.vue';
 import FeatureDiscovery from './components/molecules/FeatureDiscovery.vue';
 import ToastContainer from './components/molecules/ToastContainer.vue';
 import { clearAllNoteCache, clearStaleNoteCache } from '@/services/noteCacheService';
+import AppUpdatePrompt from './components/workspace/AppUpdatePrompt.vue';
+import { createAppUpdateService } from '@/services/appUpdateService';
 
 export default {
   name: 'App',
@@ -154,7 +163,8 @@ export default {
     AppMenuDropdown,
     LoadingOverlay,
     FeatureDiscovery,
-    ToastContainer
+    ToastContainer,
+    AppUpdatePrompt
   },
   computed: {
     statsFooterVisible() {
@@ -262,6 +272,10 @@ export default {
     }
   },
   methods: {
+    applyAppUpdate() {
+      if (this.$store.state.editorHasUnsavedChanges || this.$store.getters.isSaving) return;
+      this.updateService.update();
+    },
     async openAttachments() {
       this.$store.commit({ type: 'setAttachmentBladeOpen', open: true });
       if (!['index', 'editor', 'new-editor'].includes(this.$route.name)) {
@@ -316,6 +330,8 @@ export default {
   data(){
     return {
       statusBarHeight: 0,
+      availableUpdate: null,
+      updateService: null,
       statusBarObserver: null,
       isTouchScreen: MobileDetectService.isTouchScreen(),
       name: this.$store.getters.name,
@@ -344,6 +360,12 @@ export default {
     }
   },
   mounted: async function() {
+    await this.$router.isReady();
+    this.updateService = createAppUpdateService({
+      currentBuildId: process.env.VUE_APP_BUILD_ID,
+      onUpdate: update => { this.availableUpdate = update; }
+    });
+    if (process.env.NODE_ENV === 'production') this.updateService.start();
     this.observeStatusBar();
     clearStaleNoteCache();
     // Check for unseen discoveries on mount
@@ -363,6 +385,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this.updateService?.stop();
     this.statusBarObserver?.disconnect();
   }
 }
@@ -415,6 +438,11 @@ nav .material-symbols-outlined {
 .nav-brand {
   display: flex;
   align-items: center;
+}
+
+.nav-brand img {
+  width: auto;
+  height: 40px;
 }
 
 .nav-hamburger {

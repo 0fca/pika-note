@@ -1,5 +1,5 @@
 <template>
-  <div class="editor sticky-section sheet-editor-shell" v-on:keydown.ctrl.s.prevent="save">
+  <div class="editor sticky-section sheet-editor-shell" v-on:keydown.ctrl.s.prevent="save" @input.capture="markPendingCellEdit">
     <transition name="note-loading-fade">
       <div v-if="isLoadingNote" class="note-loading-overlay">
         <Preloader message="Loading note..." />
@@ -259,6 +259,11 @@ export default {
     }
   },
   watch: {
+    hasUnsavedChanges: {
+      handler(value) { this.$store.commit('setEditorHasUnsavedChanges', value); },
+      immediate: true,
+      flush: 'sync'
+    },
     id(newId, oldId) {
       if (newId === oldId) {
         return;
@@ -362,6 +367,7 @@ export default {
     });
   },
   unmounted() {
+    this.$store.commit('setEditorHasUnsavedChanges', false);
     this.maskedCellAdapter?.destroy();
     this.isUnmounted = true;
     this.loadRequestId += 1;
@@ -382,6 +388,11 @@ export default {
     this.$store.commit({ type: 'updateIntervalId', autoSaveJobId: 0 });
   },
   methods: {
+    markPendingCellEdit(event) {
+      if (!this.isLoadingNote && event.target?.matches('.input-box, .sheet-masked-cell-component input')) {
+        this.hasUnsavedChanges = true;
+      }
+    },
     consumePrefetchedNote(noteId) {
       const prefetchedNote = this.$store.getters.prefetchedNote;
       if (!prefetchedNote || prefetchedNote.id !== noteId) {

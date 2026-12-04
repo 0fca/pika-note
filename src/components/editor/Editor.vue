@@ -198,6 +198,11 @@ export default {
     }
   },
   watch: {
+    hasUnsavedChanges: {
+      handler(value) { this.$store.commit('setEditorHasUnsavedChanges', value); },
+      immediate: true,
+      flush: 'sync'
+    },
     id(newId, oldId) {
       if (newId !== oldId && this.editor) {
         if (newId === '') {
@@ -284,6 +289,7 @@ export default {
     })
   },
   unmounted() {
+    this.$store.commit('setEditorHasUnsavedChanges', false);
     this.isUnmounted = true;
     this.loadRequestId += 1;
     document.removeEventListener('click', this.handleClickOutsideFab);
