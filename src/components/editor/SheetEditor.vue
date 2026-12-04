@@ -73,8 +73,10 @@
       </div>
     </div>
 
+    <SheetMaskToolbarComponent :disabled="!canFormatSheetCells" @mask="formatSheetSelection" />
     <div class="row background sheet-background">
       <div class="sheet-frame" ref="sheetFrame"
+        :class="{ 'sheet-has-masks': Object.keys(maskedCells).length > 0 }"
         @contextmenu.capture.prevent="openContextMenu($event)"
         @mousedown="onSheetMouseDown($event)"
         @mousemove="onSheetMouseMove($event)"
@@ -91,6 +93,7 @@
           disable-panel-filter
           enter-to-south
           :height="sheetEditorHeight"
+          :readonly="Boolean(maskedCellTarget)"
           width="100%"
           @update="onSheetChanged"
           @delete="onSheetChanged"
@@ -106,8 +109,20 @@
             type="string"
             width="180px"
             :auto-fill-width="index === sheetColumns.length - 1"
+            :to-text="formatSheetCell"
           />
         </vue-excel-editor>
+        <SheetMaskedCellComponent
+          v-if="maskedCellTarget && maskedCellRecord"
+          :key="`${maskedCellTarget.rowId}-${maskedCellTarget.field}`"
+          ref="maskedCell"
+          :model-value="`${maskedCellRecord[maskedCellTarget.field] ?? ''}`"
+          :label="maskedCellLabel"
+          :style="maskedCellTarget.style"
+          @commit="commitMaskedCell"
+          @navigate="navigateMaskedCell"
+          @close="closeMaskedCell"
+        />
 
         <!-- Fill handle -->
         <div
@@ -123,6 +138,8 @@
           :style="{ top: contextMenuTop + 'px', left: contextMenuLeft + 'px' }"
         >
           <button type="button" class="sheet-context-menu-item" :disabled="!canUndoSheetChange" @click="contextMenuUndo">Undo</button>
+          <button type="button" class="sheet-context-menu-item" :disabled="!canFormatSheetCells" @click="formatSheetSelection(true)">Mask selection</button>
+          <button type="button" class="sheet-context-menu-item" :disabled="!canFormatSheetCells" @click="formatSheetSelection(false)">Unmask selection</button>
           <div class="sheet-context-menu-divider"></div>
           <button type="button" class="sheet-context-menu-item" :disabled="!canInsertRowHere" @click="contextMenuAddRowHere">Add new row here...</button>
           <button type="button" class="sheet-context-menu-item" @click="contextMenuAddRowAtEnd">Add new row at the end</button>
@@ -150,6 +167,13 @@ import NoteService from '@/services/noteService';
 import Preloader from '@/components/molecules/Preloader';
 import { toastService } from '@/services/toastService';
 import { cacheNote, clearNoteCache, getCachedNote } from '@/services/noteCacheService';
+import SheetMaskedCellComponent from './components/SheetMaskedCellComponent.vue';
+import SheetMaskToolbarComponent from './components/SheetMaskToolbarComponent.vue';
+import SheetMaskedCellAdapter, { resolveRenderedSheetCell } from './adapters/sheetMaskedCellAdapter';
+import {
+  SHEET_ROW_ID, SHEET_MASK_TEXT, ensureSheetRowIds, isSheetCellMasked,
+  normalizeSheetMasks, setSheetCellMask
+} from '@/services/sheetMaskService';
 import {
   countSheetCellCharacters,
   createEmptySheetState,
@@ -181,7 +205,7 @@ const SHEET_UNDO_SNAPSHOT_LIMIT = 50;
 export default {
   name: 'SheetEditor',
   components: {
-    Preloader
+    Preloader, SheetMaskedCellComponent, SheetMaskToolbarComponent
   },
   emits: ['note-saved', 'open-attachments'],
   computed: {
@@ -201,6 +225,22 @@ export default {
     },
     canUndoSheetChange() {
       return this.undoSnapshots.length > 1;
+    },
+    maskedCellRecord() {
+      return this.maskedCellTarget
+        ? this.sheetRows.find(row => row[SHEET_ROW_ID] === this.maskedCellTarget.rowId)
+        : null;
+    },
+    maskedCellLabel() {
+      const target = this.maskedCellTarget;
+      if (!target) return 'Masked cell';
+      const label = this.sheetColumns.find(column => column.field === target.field)?.label || target.field;
+      return `Masked value, row ${target.rowPosition + 1}, ${label}`;
+    },
+    canFormatSheetCells() {
+      return !this.isLoadingNote && !this.hasSelectedColumn && !this.hasSelectedRows && Boolean(
+        this.maskedCellTarget || this.multiSelectRange || (this.contextMenuVisible && this.contextMenuTarget?.type === 'cell') || this.hasFocusedCell
+      );
     },
     hasSelectedColumn() {
       return Number.isInteger(this.selectedColumnIndex);
@@ -262,6 +302,9 @@ export default {
       isApplyingSnapshot: false,
       sheetColumns: initialState.columns,
       sheetRows: initialState.rows,
+      maskedCells: Object.create(null),
+      maskedCellTarget: null,
+      hasFocusedCell: false,
       sheetEditorHeight: '560px',
       undoSnapshots: [],
       selectedRowIndexes: [],
@@ -313,11 +356,13 @@ export default {
     }
 
     this.$nextTick(() => {
+      this.maskedCellAdapter = new SheetMaskedCellAdapter(this);
       this.attachSheetScrollListener();
       this.attachSheetPasteListener();
     });
   },
   unmounted() {
+    this.maskedCellAdapter?.destroy();
     this.isUnmounted = true;
     this.loadRequestId += 1;
     document.removeEventListener('click', this.handleClickOutsideFab);
@@ -349,6 +394,11 @@ export default {
     applyLoadedNote(note, cacheResponse = false) {
       this.$store.commit({ type: 'updateNoteType', noteType: resolveNoteType(note) });
       const sheetState = extractSheetState(note.content);
+      this.maskedCellAdapter?.close(false);
+      this.maskedCells = sheetState.maskedCells;
+      this.hasFocusedCell = false;
+      this.multiSelectRange = null;
+      this.contextMenuTarget = null;
       const trimmedColumns = trimSheetColumnsToContent(sheetState.rows, sheetState.columns);
       const trimmedRows = trimSheetRowsToContent(sheetState.rows, trimmedColumns);
       this.sheetColumns = trimmedColumns;
@@ -405,6 +455,11 @@ export default {
       const initialState = createEmptySheetState();
       this.sheetColumns = initialState.columns;
       this.sheetRows = initialState.rows;
+      this.maskedCellAdapter?.close(false);
+      this.maskedCells = Object.create(null);
+      this.hasFocusedCell = false;
+      this.multiSelectRange = null;
+      this.contextMenuTarget = null;
       this.selectedColumnIndex = null;
       this.selectedRowIndexes = [];
       this.noteTitle = '';
@@ -417,8 +472,12 @@ export default {
     syncSheetMetrics() {
       const normalizedRows = sanitizeSheetRows(this.sheetRows, this.sheetColumns);
       this.sheetRows = normalizedRows.length > 0 ? normalizedRows : [this.createEmptyRow()];
-      this.$store.commit({ type: 'updateContent', content: serializeSheetRows(this.sheetRows, this.sheetColumns) });
+      ensureSheetRowIds(this.sheetRows);
+      this.sheetRows.forEach(row => { row.$id = `grid-${row[SHEET_ROW_ID]}`; });
+      this.maskedCells = normalizeSheetMasks(this.sheetRows, this.sheetColumns, this.maskedCells);
+      this.$store.commit({ type: 'updateContent', content: serializeSheetRows(this.sheetRows, this.sheetColumns, this.maskedCells) });
       this.$store.commit({ type: 'setCharactersCount', count: countSheetCellCharacters(this.sheetRows, this.sheetColumns) });
+      this.$nextTick(() => this.$refs.sheetEditor?.refresh());
     },
     initializeUndoHistory() {
       this.undoSnapshots = [];
@@ -430,7 +489,8 @@ export default {
     buildSheetSnapshot() {
       return {
         columns: this.sheetColumns.map(column => ({ ...column })),
-        rows: sanitizeSheetRows(this.sheetRows, this.sheetColumns).map(row => ({ ...row }))
+        rows: sanitizeSheetRows(this.sheetRows, this.sheetColumns).map(row => ({ ...row })),
+        maskedCells: JSON.parse(JSON.stringify(this.maskedCells))
       };
     },
     recordUndoSnapshot(force = false) {
@@ -449,9 +509,11 @@ export default {
     restoreUndoSnapshot(snapshot) {
       if (!snapshot) return;
       this.isApplyingSnapshot = true;
+      this.maskedCellAdapter?.close(false);
       this.selectedColumnIndex = null;
       this.sheetColumns = (snapshot.columns || []).map(column => ({ ...column }));
       this.sheetRows = (snapshot.rows || []).map(row => ({ ...row }));
+      this.maskedCells = snapshot.maskedCells || Object.create(null);
       this.syncSheetMetrics();
       this.hasUnsavedChanges = true;
       this.clearSheetRowSelection();
@@ -469,6 +531,15 @@ export default {
       this.restoreUndoSnapshot(this.undoSnapshots[this.undoSnapshots.length - 1]);
     },
     handleSheetKeydown(event) {
+      if (this.maskedCellAdapter?.isOverlayTarget(event.target)
+        && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.$refs.maskedCell?.commit();
+        this.save();
+        return;
+      }
+      if (this.maskedCellAdapter?.handleKeydown(event)) return;
       const editor = this.$refs.sheetEditor;
       const frame = this.$refs.sheetFrame;
       if (!editor || !frame) return;
@@ -485,11 +556,19 @@ export default {
         return;
       }
 
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'c' && this.multiSelectRange) {
+      if ((event.ctrlKey || event.metaKey) && ['c', 'x'].includes(event.key.toLowerCase()) && !editor.inputBoxShow) {
         event.preventDefault();
-        event.stopPropagation();
-        const text = this.copyMultiSelection();
-        if (text) navigator.clipboard.writeText(text).catch(() => {});
+        event.stopImmediatePropagation();
+        const target = resolveRenderedSheetCell(editor, editor.currentCell);
+        const text = this.multiSelectRange ? this.copyMultiSelection() : target ? `${target.record[target.field] ?? ''}` : '';
+        navigator.clipboard.writeText(text).then(() => {
+          if (event.key.toLowerCase() !== 'x') return;
+          if (this.multiSelectRange) this.deleteMultiSelection();
+          else if (target) {
+            target.record[target.field] = '';
+            this.finalizeSheetMutation({ checkRowExpansion: false });
+          }
+        }).catch(() => toastService.error('Failed to copy to clipboard'));
         return;
       }
 
@@ -542,7 +621,10 @@ export default {
         cell.classList.add('sheet-selected-column');
       });
     },
-    onSheetCellFocus() {
+    onSheetCellFocus(event) {
+      this.hasFocusedCell = true;
+      if (!this.contextMenuVisible) this.contextMenuTarget = null;
+      this.maskedCellAdapter?.onCellFocus(event);
       if (this.selectedColumnIndex !== null) {
         this.selectedColumnIndex = null;
         this.$nextTick(() => {
@@ -556,7 +638,8 @@ export default {
     onSheetRowSelection() {
       const editor = this.$refs.sheetEditor;
       this.selectedRowIndexes = editor?.selected
-        ? Object.keys(editor.selected).map(index => Number(index)).sort((a, b) => a - b)
+        ? Object.keys(editor.selected).map(index => this.findSheetRecordIndex(editor.table[Number(index)]))
+          .filter(index => index >= 0).sort((a, b) => a - b)
         : [];
       if (this.selectedRowIndexes.length > 0 && this.selectedColumnIndex !== null) {
         this.selectedColumnIndex = null;
@@ -597,6 +680,69 @@ export default {
       this.$nextTick(() => {
         this.applySelectedColumnStyles();
       });
+    },
+    formatSheetCell(value, record, field) {
+      return isSheetCellMasked(this.maskedCells, record, field.name) ? SHEET_MASK_TEXT : value;
+    },
+    closeMaskedCell() {
+      this.maskedCellAdapter?.close();
+    },
+    commitMaskedCell(value) {
+      if (this.isApplyingSnapshot || this.isLoadingNote) return;
+      const row = this.maskedCellRecord;
+      if (!row || !this.maskedCellTarget || row[this.maskedCellTarget.field] === value) return;
+      row[this.maskedCellTarget.field] = value;
+      this.finalizeSheetMutation({ checkRowExpansion: false });
+      if (!value) {
+        const target = this.maskedCellTarget;
+        this.$nextTick(() => {
+          if (this.maskedCellTarget === target) this.maskedCellAdapter?.close(false);
+        });
+      }
+    },
+    navigateMaskedCell({ key, backwards }) {
+      const target = this.maskedCellTarget;
+      if (!target) return;
+      const direction = backwards ? -1 : 1;
+      const row = target.rowPosition + (key === 'Enter' ? direction : 0);
+      const col = target.columnPosition + (key === 'Tab' ? direction : 0);
+      this.closeMaskedCell();
+      this.$nextTick(() => this.focusSheetCell(
+        Math.max(0, Math.min(row, this.sheetRows.length - 1)),
+        Math.max(0, Math.min(col, this.sheetColumns.length - 1))
+      ));
+    },
+    formatSheetSelection(masked) {
+      this.$refs.maskedCell?.commit();
+      ensureSheetRowIds(this.sheetRows);
+      const editor = this.$refs.sheetEditor;
+      const cells = [];
+      if (this.multiSelectRange) {
+        const range = this.multiSelectRange;
+        for (let r = range.startRow; r <= range.endRow; r++) {
+          for (let c = range.startCol; c <= range.endCol; c++) {
+            const record = this.getSheetRecordAtPosition(r);
+            const field = editor.fields[c]?.name;
+            if (record && field) cells.push({ record, field });
+          }
+        }
+      } else if (this.contextMenuVisible && this.contextMenuTarget?.type === 'cell') {
+        const target = this.contextMenuTarget;
+        const record = this.getSheetRecordAtPosition(target.rowIndex);
+        if (record) cells.push({ record, field: target.field });
+      } else if (this.maskedCellRecord) {
+        cells.push({ record: this.maskedCellRecord, field: this.maskedCellTarget.field });
+      } else {
+        const target = resolveRenderedSheetCell(editor, editor.currentCell);
+        if (target) cells.push(target);
+      }
+      cells.forEach(({ record, field }) => setSheetCellMask(this.maskedCells, record, field, masked));
+      if (masked && cells.some(({ record, field }) => /[\r\n]/.test(`${record[field] ?? ''}`))) {
+        toastService.warning('Password fields are single-line. Cells with line breaks were left unchanged.');
+      }
+      this.maskedCellAdapter?.close(false);
+      this.closeContextMenu();
+      if (cells.length) this.finalizeSheetMutation({ checkRowExpansion: false });
     },
     onSheetSettingChange(setting) {
       if (!setting || !Array.isArray(setting.fields) || setting.fields.length === 0) {
@@ -727,7 +873,7 @@ export default {
       }
 
       this.sheetRows = normalizedRows;
-      const content = serializeSheetRows(normalizedRows, this.sheetColumns);
+      const content = serializeSheetRows(normalizedRows, this.sheetColumns, this.maskedCells);
       const rawContent = stringifySheetRows(normalizedRows, this.sheetColumns);
 
       this.$store.commit({ type: 'updateIsSaving', isSaving: true });
@@ -769,6 +915,8 @@ export default {
       });
     },
     clearAll() {
+      this.maskedCellAdapter?.close(false);
+      this.maskedCells = Object.create(null);
       const initialState = createEmptySheetState(this.sheetColumns);
       this.sheetRows = initialState.rows;
       this.finalizeSheetMutation({ checkRowExpansion: false });
@@ -935,6 +1083,7 @@ export default {
       frame.removeEventListener('paste', this.handleSheetPaste);
     },
     handleSheetPaste(event) {
+      if (this.maskedCellAdapter?.isOverlayTarget(event.target)) return;
       const text = (event.clipboardData || window.clipboardData)?.getData('text');
       if (!text) return;
       if (isUrl(text)) {
@@ -1099,10 +1248,10 @@ export default {
     },
     resolveContextRowIndex() {
       if (Number.isInteger(this.contextMenuTarget?.rowIndex)) {
-        return this.contextMenuTarget.rowIndex;
+        return this.findSheetRecordIndex(this.getSheetRecordAtPosition(this.contextMenuTarget.rowIndex));
       }
       const focusedRowIndex = this.getFocusedSheetRowIndex();
-      return focusedRowIndex >= 0 ? focusedRowIndex : -1;
+      return focusedRowIndex >= 0 ? this.findSheetRecordIndex(this.getSheetRecordAtPosition(focusedRowIndex)) : -1;
     },
     resolveContextColumnIndex() {
       if (Number.isInteger(this.contextMenuTarget?.columnIndex)) {
@@ -1145,7 +1294,7 @@ export default {
     deleteSelectedRows() {
       const rowIndexes = this.selectedRowIndexes.length > 0
         ? this.selectedRowIndexes
-        : (Number.isInteger(this.contextMenuTarget?.rowIndex) ? [this.contextMenuTarget.rowIndex] : []);
+        : (Number.isInteger(this.contextMenuTarget?.rowIndex) ? [this.resolveContextRowIndex()] : []);
       if (rowIndexes.length === 0) {
         return;
       }
@@ -1185,14 +1334,23 @@ export default {
       return Array.from(tbody.children).indexOf(rowEl);
     },
     getSelectedCells(editor) {
+      if (this.maskedCellRecord) {
+        return [{
+          rowIndex: this.sheetRows.indexOf(this.maskedCellRecord),
+          field: this.maskedCellTarget.field,
+          value: this.maskedCellRecord[this.maskedCellTarget.field] ?? ''
+        }];
+      }
       if (this.contextMenuTarget?.type === 'cell') {
-        if (this.contextMenuTarget.rowIndex < 0 || this.contextMenuTarget.rowIndex >= this.sheetRows.length) {
+        const record = this.getSheetRecordAtPosition(this.contextMenuTarget.rowIndex);
+        const rowIndex = this.findSheetRecordIndex(record);
+        if (rowIndex < 0) {
           return [];
         }
         return [{
-          rowIndex: this.contextMenuTarget.rowIndex,
+          rowIndex,
           field: this.contextMenuTarget.field,
-          value: this.sheetRows[this.contextMenuTarget.rowIndex]?.[this.contextMenuTarget.field] ?? ''
+          value: record[this.contextMenuTarget.field] ?? ''
         }];
       }
       if (!editor) return [];
@@ -1209,10 +1367,11 @@ export default {
       ) {
         const field = this.sheetColumns[editor.currentColPos]?.field;
         if (field) {
+          const record = this.getSheetRecordAtPosition(editor.currentRowPos);
           return [{
-            rowIndex: editor.currentRowPos,
+            rowIndex: this.findSheetRecordIndex(record),
             field,
-            value: editor.inputBoxShow ? editor.inputBox.value : (this.sheetRows[editor.currentRowPos]?.[field] ?? '')
+            value: editor.inputBoxShow ? editor.inputBox.value : (record?.[field] ?? '')
           }];
         }
       }
@@ -1228,11 +1387,21 @@ export default {
       const cellIndex = Array.from(rowEl.children).indexOf(focusedCell) - 1;
       if (rowIndex < 0 || cellIndex < 0 || cellIndex >= this.sheetColumns.length) return [];
       const field = this.sheetColumns[cellIndex].field;
+      const record = this.getSheetRecordAtPosition(rowIndex);
       return field ? [{
-        rowIndex,
+        rowIndex: this.findSheetRecordIndex(record),
         field,
-        value: this.sheetRows[rowIndex]?.[field] ?? ''
+        value: record?.[field] ?? ''
       }] : [];
+    },
+    getSheetRecordAtPosition(position) {
+      const editor = this.$refs.sheetEditor;
+      const visible = editor?.table?.[(editor.pageTop || 0) + position];
+      return this.sheetRows.find(row => visible?.[SHEET_ROW_ID] && row[SHEET_ROW_ID] === visible[SHEET_ROW_ID])
+        || this.sheetRows[position];
+    },
+    findSheetRecordIndex(record) {
+      return this.sheetRows.findIndex(row => row === record || (record?.[SHEET_ROW_ID] && row[SHEET_ROW_ID] === record[SHEET_ROW_ID]));
     },
     applyDelimitedPaste(text, matrix) {
       const anchorCell = this.getSelectedCells(this.$refs.sheetEditor)[0] || null;
@@ -1266,6 +1435,7 @@ export default {
       return Number.isInteger(editor?.currentColPos) ? editor.currentColPos : 0;
     },
     replaceSheetFromPaste(parsed) {
+      this.maskedCells = Object.create(null);
       this.sheetColumns = parsed.columns;
       const totalRows = Math.min(
         Math.max(parsed.rows.length, SHEET_INITIAL_ROW_COUNT),
@@ -1280,10 +1450,16 @@ export default {
     },
     pasteMatrixIntoSheet(matrix, anchorCell) {
       const startRowIndex = Math.max(anchorCell?.rowIndex ?? this.getFocusedSheetRowIndex(), 0);
+      const editor = this.$refs.sheetEditor;
+      const anchorId = this.sheetRows[startRowIndex]?.[SHEET_ROW_ID];
+      const visibleAnchorIndex = editor?.table?.findIndex(row => row[SHEET_ROW_ID] === anchorId) ?? -1;
       const startColumnIndex = Math.max(this.resolvePasteColumnIndex(anchorCell), 0);
       const maxWidth = matrix.reduce((width, row) => Math.max(width, row.length), 0);
       const requiredColumnCount = Math.min(startColumnIndex + maxWidth, SHEET_MAX_COLUMN_COUNT);
-      const requiredRowCount = Math.min(startRowIndex + matrix.length, SHEET_MAX_ROW_COUNT);
+      const originalRowCount = this.sheetRows.length;
+      const requiredRowCount = Math.min(visibleAnchorIndex >= 0
+        ? originalRowCount + Math.max(0, visibleAnchorIndex + matrix.length - editor.table.length)
+        : startRowIndex + matrix.length, SHEET_MAX_ROW_COUNT);
       const nextColumns = [...this.sheetColumns];
 
       while (nextColumns.length < requiredColumnCount) {
@@ -1295,11 +1471,18 @@ export default {
         nextRows.push(this.createEmptyRow(nextColumns));
       }
 
-      matrix.slice(0, SHEET_MAX_ROW_COUNT - startRowIndex).forEach((row, rowOffset) => {
+      matrix.slice(0, SHEET_MAX_ROW_COUNT).forEach((row, rowOffset) => {
+        const visibleRecord = visibleAnchorIndex >= 0 ? editor.table[visibleAnchorIndex + rowOffset] : null;
+        const destinationIndex = visibleRecord
+          ? nextRows.findIndex(record => record[SHEET_ROW_ID] === visibleRecord[SHEET_ROW_ID])
+          : visibleAnchorIndex >= 0
+            ? originalRowCount + visibleAnchorIndex + rowOffset - editor.table.length
+            : startRowIndex + rowOffset;
+        if (destinationIndex < 0 || !nextRows[destinationIndex]) return;
         row.slice(0, SHEET_MAX_COLUMN_COUNT - startColumnIndex).forEach((cellValue, columnOffset) => {
           const column = nextColumns[startColumnIndex + columnOffset];
           if (column) {
-            nextRows[startRowIndex + rowOffset][column.field] = cellValue ?? '';
+            nextRows[destinationIndex][column.field] = cellValue ?? '';
           }
         });
       });
@@ -1308,7 +1491,7 @@ export default {
       this.sheetRows = nextRows;
       this.finalizeSheetMutation({ checkRowExpansion: false });
       this.focusSheetCell(
-        Math.min(startRowIndex + matrix.length - 1, this.sheetRows.length - 1),
+        Math.min((visibleAnchorIndex >= 0 ? visibleAnchorIndex - (editor.pageTop || 0) : startRowIndex) + matrix.length - 1, this.sheetRows.length - 1),
         Math.min(startColumnIndex + maxWidth - 1, this.sheetColumns.length - 1)
       );
     },
@@ -1445,7 +1628,8 @@ export default {
       const { startRow, startCol, endRow, endCol } = this.multiSelectRange;
       for (let r = startRow; r <= endRow && r < this.sheetRows.length; r++) {
         for (let c = startCol; c <= endCol && c < this.sheetColumns.length; c++) {
-          this.sheetRows[r][this.sheetColumns[c].field] = '';
+          const record = this.getSheetRecordAtPosition(r);
+          if (record) record[this.sheetColumns[c].field] = '';
         }
       }
       this.multiSelectRange = null;
@@ -1460,7 +1644,7 @@ export default {
       for (let r = startRow; r <= endRow && r < this.sheetRows.length; r++) {
         const cells = [];
         for (let c = startCol; c <= endCol && c < this.sheetColumns.length; c++) {
-          cells.push(this.sheetRows[r][this.sheetColumns[c].field] ?? '');
+          cells.push(this.getSheetRecordAtPosition(r)?.[this.sheetColumns[c].field] ?? '');
         }
         lines.push(cells.join('\t'));
       }
@@ -1518,12 +1702,17 @@ export default {
         return;
       }
       const col = anchor.col;
-      const sourceValue = this.sheetRows[anchor.row]?.[this.sheetColumns[col]?.field] ?? '';
+      const sourceRecord = this.getSheetRecordAtPosition(anchor.row);
+      const sourceValue = sourceRecord?.[this.sheetColumns[col]?.field] ?? '';
+      const sourceMasked = isSheetCellMasked(this.maskedCells, sourceRecord, this.sheetColumns[col]?.field);
       const startRow = Math.min(anchor.row, end.row);
       const endRow = Math.max(anchor.row, end.row);
       for (let r = startRow; r <= endRow && r < this.sheetRows.length; r++) {
         if (r === anchor.row) continue;
-        this.sheetRows[r][this.sheetColumns[col].field] = sourceValue;
+        const record = this.getSheetRecordAtPosition(r);
+        if (!record) continue;
+        record[this.sheetColumns[col].field] = sourceValue;
+        setSheetCellMask(this.maskedCells, record, this.sheetColumns[col].field, sourceMasked);
       }
       // Set multiselect range to show the filled area
       this.multiSelectRange = {
@@ -1630,6 +1819,10 @@ export default {
   flex-direction: column;
   gap: var(--spacing-md);
   position: relative;
+}
+
+.sheet-has-masks :deep(.systable tbody td) {
+  height: 48px;
 }
 
 .sheet-context-menu {

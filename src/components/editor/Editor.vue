@@ -1,5 +1,5 @@
 <template>
-  <div class="editor sticky-section" v-on:keydown.ctrl.s.prevent="save">
+  <div class="editor sticky-section" v-on:keydown.ctrl.s.prevent="save" v-on:keydown.meta.s.prevent="save">
     <!-- Note Loading Overlay -->
     <transition name="note-loading-fade">
       <div v-if="isLoadingNote" class="note-loading-overlay">
@@ -82,6 +82,18 @@
         </ul>
       </div>
     </div>
+    <div v-if="noteType !== 'sheet'" class="pika-text-actions" role="toolbar" aria-label="Note fields">
+      <button
+        v-for="action in textAtomActions"
+        :key="action.name"
+        type="button"
+        :disabled="!atomStatuses[action.name]?.enabled"
+        :title="atomStatuses[action.name]?.reason || action.label"
+        @pointerdown="preserveAtomSelection"
+        @click="atomAdapter?.action(action.name)"
+      >{{ action.label }}</button>
+      <span class="pika-text-action-help">Select text in one paragraph for Checkbox, or one line for Mask; select paragraphs for Checklist. Masking is visual only.</span>
+    </div>
     <div class="row background">
       <div v-if="noteType !== 'sheet'" id="editor" @focus="onEditorFocus"></div>
       <div v-else class="sheet-container">
@@ -122,11 +134,16 @@
 </template>
 
 <script>
+import { markRaw } from 'vue';
 import NoteService from "@/services/noteService";
 import MediumEditor from "medium-editor";
 import Preloader from "@/components/molecules/Preloader";
 import { toastService } from '@/services/toastService';
 import { cacheNote, clearNoteCache, getCachedNote } from '@/services/noteCacheService';
+import { createEditorAtomExtensions } from './extensions/editorAtomExtensions';
+import { createTextEditorAtomAdapter } from './adapters/textEditorAtomAdapter';
+import { parseEditorContent, serializeEditorContent } from '@/services/editorAtomContentService';
+import './textEditorAtoms.css';
 import {
   createEmptySheetRows,
   extractNoteTextContent,
@@ -184,7 +201,7 @@ export default {
           this.loadRequestId += 1;
           this.isLoadingNote = false;
           // New note - clear editor
-          this.editor.setContent('', 0);
+          this.atomAdapter.replaceContent('');
           this.$store.commit({type: 'updateContent', content: ''});
           this.$store.commit({type: 'setCharactersCount', count: 0});
           this.isProgrammaticTitleUpdate = true;
@@ -233,6 +250,13 @@ export default {
     return {
       name: this.$store.getters.name,
       editor: null,
+      atomAdapter: null,
+      atomStatuses: {},
+      textAtomActions: [
+        { name: 'checkbox', label: 'Checkbox' },
+        { name: 'checklist', label: 'Checklist' },
+        { name: 'mask', label: 'Mask/Unmask' }
+      ],
       noteService: null,
       noteTitle: '',
       showStatsFooter: false,
@@ -265,6 +289,7 @@ export default {
       this.autoSaveDebounceTimer = null;
     }
     if (this.editor) {
+      this.atomAdapter?.destroy();
       this.editor.destroy();
     }
     const id = this.$store.getters.autoSaveJobId;
@@ -290,8 +315,9 @@ export default {
         cleanTags: ['label', 'meta', 'script']
       },
       toolbar: {
-          buttons: ['bold', 'italic', 'underline', 'strikethrough', 'quote', 'anchor', 'justifyLeft', 'justifyCenter', 'justifyRight', 'justifyFull', 'orderedlist', 'unorderedlist', 'outdent', 'indent', 'h2', 'h3', 'h4', 'h5', 'h6'],
+          buttons: ['bold', 'italic', 'underline', 'strikethrough', 'quote', 'anchor', 'justifyLeft', 'justifyCenter', 'justifyRight', 'justifyFull', 'orderedlist', 'unorderedlist', 'outdent', 'indent', 'h2', 'h3', 'h4', 'h5', 'h6', 'pikaCheckbox', 'pikaChecklist', 'pikaMask'],
       },
+      extensions: createEditorAtomExtensions(MediumEditor, () => this.atomAdapter),
       'buttonLabels': 'fontawesome',
       placeholder: {
         text: 'Type your note...',
@@ -299,45 +325,15 @@ export default {
       },
       autoLink: true
     });
-    this.$store.commit({type: 'updateRawText', content: this.editor.elements[0].innerText});
-    this.$store.commit({type: 'setCharactersCount', count: this.editor.elements[0].innerText.length});
-    const _this = this;
-    this.editor.subscribe('editableInput', function (event) {
-      _this.$store.commit({type: 'updateLock', updateLock: true});
-      if (event.inputType === 'insertText') {
-        _this.$store.commit({type: 'updateRawText', update: event.data});
-        _this.$store.commit('increaseCharactersCounter');
-      }
-      if(event.inputType === 'deleteContentBackward'){
-        if(_this.editor.elements[0].innerText !== null && _this.editor.elements[0].innerText !== undefined){
-          _this.$store.commit('decreaseCharactersCounter');
-        } 
-        _this.$store.commit({type: 'updateRawText', update: event.data});
-      }
-      _this.runEditTimeout();
-      _this.$store.commit({type: 'updateContent', content: _this.editor.getContent(0)});
-      if(event.inputType === 'deleteByCut'){
-        _this.$store.commit({type: 'setCharactersCount', count: event.target.innerText.trim().length});
-      }
-      // Mark as having unsaved changes (skip during note loading)
-      if (!_this.isLoadingNote) {
-        _this.hasUnsavedChanges = true;
-        // Trigger debounced auto-save on content change
-        _this.triggerDebouncedAutoSave();
-      }
-    });
-    this.editor.subscribe('editablePaste', function(event){
-      if(event.target.innerText !== ''){
-        _this.$store.commit({type: 'setCharactersCount', count: event.target.innerText.length});
-        // Mark as having unsaved changes (skip during note loading)
-        if (!_this.isLoadingNote) {
-          _this.$store.commit({type: 'updateContent', content: _this.editor.getContent(0)});
-          _this.hasUnsavedChanges = true;
-          // Trigger debounced auto-save on paste
-          _this.triggerDebouncedAutoSave();
-        }
-      }
-    });
+    this.atomAdapter = markRaw(createTextEditorAtomAdapter({
+      root: this.editor.elements[0],
+      onChange: this.onTextContentChanged,
+      onSelection: this.updateAtomStatuses,
+      explain: message => toastService.show(message)
+    }));
+    this.updateAtomStatuses();
+    this.$store.commit({type: 'updateRawText', content: this.atomAdapter.text()});
+    this.$store.commit({type: 'setCharactersCount', count: this.atomAdapter.text().length});
     
     // Load note if ID exists
     if(this.id !== ''){
@@ -347,6 +343,26 @@ export default {
     }
   },
   methods: {
+    preserveAtomSelection(event) {
+      this.atomAdapter?.rememberSelection();
+      event.preventDefault();
+    },
+    updateAtomStatuses() {
+      if (!this.atomAdapter) return;
+      this.atomStatuses = Object.fromEntries(this.textAtomActions.map(action =>
+        [action.name, this.atomAdapter.actionStatus(action.name)]));
+    },
+    onTextContentChanged(content, text) {
+      this.$store.commit({type: 'updateContent', content});
+      this.$store.commit({type: 'updateRawText', content: text});
+      this.$store.commit({type: 'setCharactersCount', count: text.length});
+      if (!this.isLoadingNote) {
+        this.$store.commit({type: 'updateLock', updateLock: true});
+        this.runEditTimeout();
+        this.hasUnsavedChanges = true;
+        this.triggerDebouncedAutoSave();
+      }
+    },
     consumePrefetchedNote(noteId) {
       const prefetchedNote = this.$store.getters.prefetchedNote;
       if (!prefetchedNote || prefetchedNote.id !== noteId) {
@@ -363,15 +379,16 @@ export default {
         this.isSheetEditable = true;
         this.sheetRows = extractSheetRows(note.content);
         this.$store.commit({type: 'updateContent', content: ''});
-        this.editor.setContent('', 0);
+        this.atomAdapter.replaceContent('');
         this.$store.commit({type: 'setCharactersCount', count: 0});
       } else {
         this.isSheetEditable = false;
-        const content = extractNoteTextContent(note.content);
+        const content = serializeEditorContent(parseEditorContent(extractNoteTextContent(note.content)));
         this.sheetRows = [];
         this.$store.commit({type: 'updateContent', content: content});
-        this.editor.setContent(content, 0);
-        this.$store.commit({type: 'setCharactersCount', count: this.editor.elements[0].innerText.length});
+        this.atomAdapter.replaceContent(content);
+        this.$store.commit({type: 'updateRawText', content: this.atomAdapter.text()});
+        this.$store.commit({type: 'setCharactersCount', count: this.atomAdapter.text().length});
       }
       this.$store.commit({type: "updateIfError", error: false});
       this.$store.commit({type: 'updateName', name: note.humanName});
@@ -384,7 +401,11 @@ export default {
       this.isProgrammaticTitleUpdate = false;
       this.hasUnsavedChanges = false;
       if (cacheResponse) {
-        cacheNote({ ...note, id: note.id || this.id });
+        cacheNote({
+          ...note,
+          ...(noteType === 'note' ? { content: this.atomAdapter.serialize() } : {}),
+          id: note.id || this.id
+        });
       }
     },
     applyPrefetchedNote(noteId) {
@@ -444,7 +465,7 @@ export default {
       this.hasUnsavedChanges = false;
 
       if (this.editor) {
-        this.editor.setContent('', 0);
+        this.atomAdapter.replaceContent('');
       }
 
       if (normalizedType === 'sheet') {
@@ -549,13 +570,13 @@ export default {
       if (titleValue) {
         const content = this.noteType === 'sheet'
           ? serializeSheetRows(this.sheetRows)
-          : this.editor.getContent(0);
+          : this.atomAdapter.serialize();
         const rawContent = this.noteType === 'sheet'
           ? stringifySheetRows(this.sheetRows)
-          : this.editor.elements[0].innerText;
+          : this.atomAdapter.text();
         const hasContent = this.noteType === 'sheet'
           ? hasSheetContent(this.sheetRows)
-          : this.$store.getters.count > 0;
+          : rawContent.trim().length > 0;
 
         if (!hasContent) {
           toastService.warning(this.noteType === 'sheet'
@@ -633,7 +654,7 @@ export default {
         return;
       }
       this.$store.commit({type: 'setCharactersCount', count: 0});
-      this.editor.resetContent();
+      this.atomAdapter.clear();
     },
     runAutoSaveJob: function() {
       const autoSaveJobId = setInterval(() => {
@@ -686,7 +707,7 @@ export default {
       // Check if editor has content
       const hasContent = this.noteType === 'sheet'
         ? hasSheetContent(this.sheetRows)
-        : this.$store.getters.count > 0;
+        : this.atomAdapter.text().trim().length > 0;
       if (!hasContent) {
         return;
       }

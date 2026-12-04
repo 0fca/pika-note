@@ -1,3 +1,5 @@
+import { SHEET_ROW_ID, buildSheetPresentation, restoreSheetPresentation } from './sheetMaskService';
+
 export const DEFAULT_NOTE_TYPE = 'note';
 export const SHEET_NOTE_TYPE = 'sheet';
 export const SHEET_INITIAL_ROW_COUNT = 20;
@@ -59,6 +61,15 @@ export function extractNoteTextContent(rawContent) {
 }
 
 export function extractSheetState(rawContent) {
+  const state = extractSheetStateData(rawContent);
+  const payload = unwrapNestedSheetContent(rawContent);
+  return {
+    ...state,
+    maskedCells: restoreSheetPresentation(state.rows, state.columns, payload?.presentation)
+  };
+}
+
+function extractSheetStateData(rawContent) {
   const normalizedContent = unwrapNestedSheetContent(rawContent);
   const parsedContent = normalizedContent && typeof normalizedContent === 'object' && !Array.isArray(normalizedContent)
     ? normalizedContent
@@ -89,24 +100,32 @@ export function extractSheetRows(rawContent) {
 }
 
 export function hasSheetContent(rows, columns = null) {
+  const fields = (columns ? normalizeSheetColumnsInput(columns) : deriveSheetColumns(rows)).map(column => column.field);
   return sanitizeSheetRows(rows, columns).some(row =>
-    Object.values(row).some(cell => `${cell ?? ''}`.trim() !== '')
+    fields.some(field => `${row[field] ?? ''}`.trim() !== '')
   ) || hasMeaningfulSheetColumns(columns);
 }
 
 export function countSheetCellCharacters(rows, columns = null) {
+  const fields = (columns ? normalizeSheetColumnsInput(columns) : deriveSheetColumns(rows)).map(column => column.field);
   return sanitizeSheetRows(rows, columns).reduce((total, row) => {
-    return total + Object.values(row).reduce((rowTotal, cell) => rowTotal + `${cell ?? ''}`.length, 0);
+    return total + fields.reduce((rowTotal, field) => rowTotal + `${row[field] ?? ''}`.length, 0);
   }, 0);
 }
 
-export function serializeSheetRows(rows, columns = null) {
+export function serializeSheetRows(rows, columns = null, masks = null) {
   const normalizedColumns = columns ? normalizeSheetColumnsInput(columns) : deriveSheetColumns(rows);
   const sanitizedRows = sanitizeSheetRows(rows, normalizedColumns);
 
   return JSON.stringify({
     columns: normalizedColumns,
-    rows: sanitizedRows.length > 0 ? sanitizedRows : [createEmptySheetRow(normalizedColumns)]
+    rows: sanitizedRows.length > 0
+      ? sanitizedRows.map(row => normalizedColumns.reduce((record, column) => {
+        record[column.field] = row[column.field];
+        return record;
+      }, {}))
+      : [createEmptySheetRow(normalizedColumns)],
+    presentation: buildSheetPresentation(sanitizedRows, normalizedColumns, masks)
   });
 }
 
@@ -129,10 +148,14 @@ export function stringifySheetRows(rows, columns = null) {
 export function sanitizeSheetRows(rows, columns = null) {
   const normalizedColumns = columns ? normalizeSheetColumnsInput(columns) : deriveSheetColumns(rows);
 
-  return (Array.isArray(rows) ? rows : []).map(row => normalizedColumns.reduce((record, column) => {
-    record[column.field] = row?.[column.field] ?? '';
+  return (Array.isArray(rows) ? rows : []).map(row => {
+    const record = normalizedColumns.reduce((record, column) => {
+      record[column.field] = row?.[column.field] ?? '';
+      return record;
+    }, {});
+    if (typeof row?.[SHEET_ROW_ID] === 'string') record[SHEET_ROW_ID] = row[SHEET_ROW_ID];
     return record;
-  }, {}));
+  });
 }
 
 export function trimSheetRowsToContent(rows, columns, paddingCount = SHEET_INITIAL_ROW_COUNT) {
