@@ -15,6 +15,7 @@ function load(source, dependencies = {}, globals = {}) {
   runInNewContext(code, {
     module, exports: module.exports, require: name => dependencies[name] || {},
     process: { env: {} }, AbortController, setTimeout, clearTimeout,
+    window: { matchMedia: () => ({ matches: true }) },
     localStorage: { getItem: () => null }, ...globals
   });
   return module.exports;

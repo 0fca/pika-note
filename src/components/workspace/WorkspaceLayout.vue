@@ -245,7 +245,7 @@
         @touchstart.passive="onEditorActivity('touch')"
       >
         <EditorTabs 
-          v-if="this.$store.getters.loggedIn === true && !isTouchScreen"
+          v-if="this.$store.getters.loggedIn === true && isDesktopLayout"
           @tab-selected="onTabSelected"
           @tab-reload="reloadPinnedTab"
           @tab-close="closeEditorTab"
@@ -319,7 +319,6 @@ import Preloader from "@/components/molecules/Preloader";
 import Error from "@/components/molecules/Error";
 import Info from "@/components/molecules/Info";
 import NoteService from "@/services/noteService";
-import MobileDetectService from '@/services/mobileDetectService';
 import Select from '../molecules/Select.vue';
 import OrderSwitch from '../molecules/OrderSwitch.vue';
 import SearchOverlay from '../molecules/SearchOverlay.vue';
@@ -455,6 +454,8 @@ export default {
     }
   },
   mounted: function () {
+    this.desktopLayoutQuery = window.matchMedia('(min-width: 993px)');
+    this.desktopLayoutQuery.addEventListener('change', this.onDesktopLayoutChange);
     window.addEventListener('keydown', this.handlePrintShortcut, true);
     window.addEventListener('keydown', this.handleSearchShortcut, true);
     window.addEventListener(USER_ACTIVITY_EVENT_NAME, this.onExternalActivity);
@@ -479,7 +480,7 @@ export default {
           store: this.$store,
           noteService: this.noteService,
           buckets: this.buckets,
-          isTouchScreen: this.isTouchScreen
+          isDesktopLayout: this.isDesktopLayout
         });
 
         this.bootStrategy.onBucketsReady({
@@ -518,6 +519,7 @@ export default {
     this.scheduleInactivityAutoClose();
   },
   beforeUnmount() {
+    this.desktopLayoutQuery?.removeEventListener('change', this.onDesktopLayoutChange);
     this.resolveUnsavedDecision('cancel');
     if (this.bootStrategy) this.bootStrategy.cancelled = true;
     window.removeEventListener('keydown', this.handlePrintShortcut, true);
@@ -531,6 +533,8 @@ export default {
   },
   data: function () {
     return {
+      isDesktopLayout: window.matchMedia('(min-width: 993px)').matches,
+      desktopLayoutQuery: null,
       transitionBusy: false,
       unsavedDecision: null,
       editorGeneration: 0,
@@ -561,7 +565,6 @@ export default {
       initialBucketsResolved: false,
       initialNotesResolved: false,
       showSearchOverlay: false,
-      isTouchScreen: MobileDetectService.isTouchScreen(),
       showDeleteConfirm: false,
       pendingDeleteNoteId: null,
       inactivityTimeoutId: null,
@@ -589,6 +592,18 @@ export default {
     }
   },
   methods: {
+    onDesktopLayoutChange(event) {
+      this.isDesktopLayout = event.matches;
+      if (!event.matches || !this.loggedIn || !this.showEditor) return;
+      const id = this.$store.getters.id;
+      this.$store.commit({
+        type: 'addOrReplaceTab',
+        id: id || NEW_NOTE_TAB_ID,
+        title: this.$store.getters.name || this.$t('workspace.untitled'),
+        pinned: false
+      });
+      if (id) this.restorePinnedTabs(id);
+    },
     resolveUnsavedDecision(choice) {
       const resolve = this.unsavedDecision;
       this.unsavedDecision = null;
@@ -657,7 +672,7 @@ export default {
       this.$store.commit({ type: 'updateNoteType', noteType: resolveNoteType(note) });
       this.$store.commit({ type: 'updateName', name: note.humanName });
       this.$store.commit({ type: 'updateLastSavedAt', lastSavedAt: note.timestamp });
-      if (!this.isTouchScreen) {
+      if (this.isDesktopLayout) {
         this.$store.commit({ type: 'addOrReplaceTab', id: noteId, title: note.humanName, bucketId: note.bucketId, pinned });
       }
       if (navigate && this.$route.params.id !== noteId) await this.$router.push('/editor/' + noteId);
@@ -722,7 +737,7 @@ export default {
       }
     },
     getClosableActiveTab() {
-      if (this.isTouchScreen || !this.showEditor) {
+      if (!this.isDesktopLayout || !this.showEditor) {
         return null;
       }
 
@@ -960,7 +975,7 @@ export default {
       });
     },
     restorePinnedTabs(activeNoteId) {
-      if (this.isTouchScreen || !activeNoteId) {
+      if (!this.isDesktopLayout || !activeNoteId) {
         return;
       }
 
@@ -1024,7 +1039,7 @@ export default {
       this.$store.commit({type: 'updateContent', content: ''});
       this.$store.commit({type: 'updateLastSavedAt', lastSavedAt: null});
       this.$store.commit({type: 'setCharactersCount', count: 0});
-      if (!this.isTouchScreen) {
+      if (this.isDesktopLayout) {
         this.$store.commit({type: 'addOrReplaceTab', id: NEW_NOTE_TAB_ID, title: this.$t('workspace.untitled'), pinned: false});
       }
       if (this.$route.path !== '/editor') {

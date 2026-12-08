@@ -6,12 +6,12 @@ import { getCachedNote } from '@/services/noteCacheService';
  * It fetches the note first, switches the bucket to match the note's bucket, then loads the notes list.
  */
 export class URLBasedBootStrategy {
-  constructor(noteId, { store, noteService, buckets, isTouchScreen }) {
+  constructor(noteId, { store, noteService, buckets, isDesktopLayout = true }) {
     this.noteId = noteId;
     this.store = store;
     this.noteService = noteService;
     this.buckets = buckets;
-    this.isTouchScreen = isTouchScreen;
+    this.isDesktopLayout = isDesktopLayout;
   }
 
   onBucketsReady() {
@@ -42,7 +42,7 @@ export class URLBasedBootStrategy {
           this.store.commit({ type: 'updateLastSavedAt', lastSavedAt: noteDate });
         }
 
-        if (!this.isTouchScreen) {
+        if (this.isDesktopLayout) {
           this.store.commit({ type: 'addOrReplaceTab', id: this.noteId, title: note.humanName, pinned: false });
           if (restorePinnedTabs) {
             restorePinnedTabs(this.noteId);

@@ -20,7 +20,7 @@ function load(path, imports = {}) {
     require: name => imports[name] || {},
     localStorage: { getItem() { return null; } },
     document: { addEventListener() {}, removeEventListener() {} },
-    window: { addEventListener() {}, removeEventListener() {} },
+    window: { addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: true }) },
     setTimeout, clearTimeout, clearInterval, console
   });
   return module.exports.default || module.exports;
@@ -142,6 +142,77 @@ test('tab controls emit intent without selecting or closing in Vuex', () => {
   tabs.methods.selectTab.call(view, 'b');
   tabs.methods.closeTab.call(view, 'a');
   assert.deepEqual(events, [['tab-selected', 'b'], ['tab-close', 'a']]);
+});
+
+test('touch-capable workspaces show tabs and create them for notes in every bucket', async () => {
+  const template = parse(readFileSync(new URL('../../components/workspace/WorkspaceLayout.vue', import.meta.url), 'utf8')).descriptor.template.content;
+  const tabs = template.match(/<EditorTabs\s+([\s\S]*?)\/>/)[1];
+  assert.match(tabs, /v-if="this\.\$store\.getters\.loggedIn === true && isDesktopLayout"/);
+  assert.doesNotMatch(tabs, /isTouchScreen/);
+  for (const bucketId of ['plain', 'secret']) {
+    const { view, commits } = transitionView({});
+    view.isTouchScreen = true;
+    view.$store.getters.editorTabs = [];
+    view.buckets = [{ id: 'plain' }, { id: 'secret' }];
+    view.bucketId = bucketId;
+    view.noteService = { getNote: async () => ({ id: 'touch-note', bucketId, humanName: 'Touch note', content: 'body' }) };
+    view.$route = { params: { id: 'touch-note' } };
+    assert.equal(await view.activateNote('touch-note'), true);
+    assert.equal(commits.find(payload => payload.type === 'addOrReplaceTab').bucketId, bucketId);
+  }
+});
+
+test('mobile activation does not create tabs and resizing to desktop creates the active tab', async () => {
+  const { view, commits } = transitionView({});
+  view.isDesktopLayout = false;
+  view.$store.getters.editorTabs = [];
+  view.buckets = [{ id: 'plain' }];
+  view.bucketId = 'plain';
+  view.noteService = { getNote: async () => ({ id: 'mobile-note', bucketId: 'plain', content: 'body' }) };
+  view.$route = { params: { id: 'mobile-note' } };
+  assert.equal(await view.activateNote('mobile-note'), true);
+  assert.equal(commits.some(payload => payload.type === 'addOrReplaceTab'), false);
+  view.showEditor = true;
+  view.restorePinnedTabs = () => {};
+  view.onDesktopLayoutChange({ matches: true });
+  assert.equal(view.isDesktopLayout, true);
+  assert.equal(commits.find(payload => payload.type === 'addOrReplaceTab').id, 'a');
+  view.onDesktopLayoutChange({ matches: false });
+  assert.equal(view.isDesktopLayout, false);
+});
+
+test('mobile URL boot loads note content without creating or restoring tabs', async () => {
+  const { URLBasedBootStrategy } = load('../bootStrategy.js', {
+    '@/services/noteContentService': contentApi, '@/services/noteCacheService': cacheApi
+  });
+  const commits = [];
+  let restored = false;
+  const strategy = new URLBasedBootStrategy('mobile', {
+    store: { getters: { bucketUuid: 'plain', persistedPinnedNoteTabIds: [] }, commit: payload => commits.push(payload) },
+    noteService: { getNote: async () => ({ id: 'mobile', bucketId: 'plain', content: 'body' }) },
+    buckets: [{ id: 'plain' }], isDesktopLayout: false
+  });
+  await strategy.execute({ loadNotes() {}, restorePinnedTabs() { restored = true; } });
+  assert.equal(commits.some(payload => payload.type === 'addOrReplaceTab'), false);
+  assert.equal(restored, false);
+  assert.equal(commits.find(payload => payload.type === 'setPrefetchedNote').note.id, 'mobile');
+});
+
+test('URL boot creates and restores tabs even when the browser supports touch', async () => {
+  const { URLBasedBootStrategy } = load('../bootStrategy.js', {
+    '@/services/noteContentService': contentApi,
+    '@/services/noteCacheService': cacheApi
+  });
+  const commits = [];
+  let restored;
+  const strategy = new URLBasedBootStrategy('touch-boot', {
+    store: { getters: { bucketUuid: 'plain', persistedPinnedNoteTabIds: [] }, commit: payload => commits.push(payload) },
+    noteService: { getNote: async () => ({ id: 'touch-boot', bucketId: 'plain', humanName: 'Touch boot', content: 'body' }) },
+    buckets: [{ id: 'plain' }], isTouchScreen: true
+  });
+  await strategy.execute({ loadNotes() {}, restorePinnedTabs: id => { restored = id; } });
+  assert.equal(commits.find(payload => payload.type === 'addOrReplaceTab').id, 'touch-boot');
+  assert.equal(restored, 'touch-boot');
 });
 
 test('pinned URL boot uses valid authorized-bucket snapshot; unpinned boot fetches once', async () => {
