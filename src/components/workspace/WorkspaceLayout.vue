@@ -319,7 +319,7 @@ import packageJson from '/package.json';
 import UnauthorizedException from "../exceptions/UnauthorizedException";
 import { resolveNoteType } from '@/services/noteContentService';
 import { createBootStrategy } from '@/services/bootStrategy';
-import { clearAllNoteCache, clearNoteCache, getCachedNote, getNoteSession } from '@/services/noteCacheService';
+import { cacheNote, clearAllNoteCache, clearNoteCache, getCachedNote, getNoteSession } from '@/services/noteCacheService';
 import PdfExportDialog from '../editor/PdfExportDialog.vue';
 import { captureEditorPrint } from '@/services/pdfExportService';
 
@@ -646,6 +646,10 @@ export default {
         return;
       }
 
+      if (this.$store.state.editorHasUnsavedChanges || this.$store.getters.isSaving) {
+        this.scheduleInactivityAutoClose();
+        return;
+      }
       this.$store.commit({type: 'closeTab', id: expectedTabId});
 
       if (this.$store.getters.activeTabId) {
@@ -837,6 +841,15 @@ export default {
         }
       }
       
+      const existing = this.$store.getters.editorTabs.find(tab => tab.id === note.id);
+      if (existing?.pinned) {
+        if (this.$store.getters.activeTabId !== note.id) {
+          this.$store.commit({ type: 'setActiveTab', id: note.id });
+          this.onTabSelected(note.id);
+        }
+        return;
+      }
+      this.$store.commit({type: 'clearPrefetchedNote'});
       this.$store.commit({type: 'updateId', id: note.id});
       this.$store.commit({type: 'updateNoteType', noteType: resolveNoteType(note)});
       this.$store.commit({type: 'updateName', name: note.humanName});
@@ -871,20 +884,23 @@ export default {
       const bucketId = this.bucketId;
 
       Promise.allSettled(
-        pinnedNoteIds.map(noteId => this.noteService.getNote(noteId)
-          .then(note => ({
-            id: noteId,
-            title: note.humanName,
-            bucketId: note.bucketId
-          })))
+        pinnedNoteIds.map(noteId => {
+          const cached = getCachedNote(noteId);
+          const reusable = cached && this.buckets.some(bucket => bucket.id === cached.bucketId && bucket.encrypted === false);
+          return (reusable ? Promise.resolve(cached) : this.noteService.getNote(noteId))
+            .then(note => ({ id: noteId, title: note.humanName, bucketId: note.bucketId, note }));
+        })
       ).then(results => {
         if (!this.loggedIn || this.bucketId !== bucketId || getNoteSession(activeNoteId) !== session) return;
         const restoredTabs = results
           .filter(result => result.status === 'fulfilled')
-          .map(result => result.value);
+          .map(result => result.value)
+          .filter(tab => this.$store.getters.persistedPinnedNoteTabIds.includes(tab.id) &&
+            !this.$store.getters.editorTabs.some(existing => existing.id === tab.id));
 
         if (restoredTabs.length > 0) {
-          this.$store.commit({ type: 'restorePinnedTabs', tabs: restoredTabs });
+          this.$store.commit({ type: 'restorePinnedTabs', tabs: restoredTabs.map(({ id, title, bucketId }) => ({ id, title, bucketId })) });
+          restoredTabs.forEach(tab => cacheNote({ ...tab.note, id: tab.id }));
         }
       });
     },
@@ -1122,9 +1138,19 @@ export default {
       }
 
       const tab = this.$store.getters.editorTabs.find(editorTab => editorTab.id === tabId);
-      const cachedNote = tab?.pinned ? getCachedNote(tabId) : null;
+      const candidate = tab?.pinned ? getCachedNote(tabId) : null;
+      const cachedNote = candidate && this.buckets.some(bucket => bucket.id === candidate.bucketId)
+        ? candidate : null;
       this.$store.commit({type: 'clearPrefetchedNote'});
       if (cachedNote) {
+        if (cachedNote.bucketId !== this.bucketId) {
+          const bucket = this.buckets.find(item => item.id === cachedNote.bucketId);
+          this.$store.commit({ type: 'updateCurrentBucket', bucketName: bucket.text, bucketUuid: bucket.id });
+          this.notes = [];
+          this.currentPage = 0;
+          this.hasMoreNotes = true;
+          this.loadNotes();
+        }
         this.$store.commit({type: 'setPrefetchedNote', note: cachedNote});
       }
 
@@ -1157,6 +1183,7 @@ export default {
         return;
       }
 
+      this.$store.commit({ type: 'setActiveTab', id: tabId });
       this.onTabSelected(tabId);
     },
     onTabsEmpty() {
