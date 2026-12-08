@@ -1,10 +1,12 @@
 <template>
   <transition name="confirm-fade">
-    <div v-if="visible" class="confirm-overlay" @click.self="cancel">
-      <div class="confirm-dialog">
+    <div v-if="visible" class="confirm-overlay" :class="{ 'confirm-overlay-critical': discardText }" @click.self="cancel">
+      <div ref="dialog" class="confirm-dialog" role="dialog" aria-modal="true"
+        :aria-label="message || $t('common.confirm')" @keydown.esc.stop.prevent="cancel" @keydown.tab="trapFocus">
         <p class="confirm-message">{{ message || $t('common.confirm') }}</p>
         <div class="confirm-actions">
           <button class="btn-confirm-cancel" @click="cancel">{{ $t('common.cancel') }}</button>
+          <button v-if="discardText" class="btn-confirm-cancel" @click="$emit('discard')">{{ discardText }}</button>
           <button class="btn-confirm-ok" @click="confirm">{{ confirmText || $t('common.delete') }}</button>
         </div>
       </div>
@@ -18,10 +20,30 @@ export default {
   props: {
     visible: { type: Boolean, default: false },
     message: { type: String, default: '' },
-    confirmText: { type: String, default: '' }
+    confirmText: { type: String, default: '' },
+    discardText: { type: String, default: '' }
   },
-  emits: ['confirm', 'cancel'],
+  emits: ['confirm', 'cancel', 'discard'],
+  watch: {
+    visible(value) {
+      if (value) {
+        this.previousFocus = document.activeElement;
+        this.$nextTick(() => this.$refs.dialog?.querySelector('button')?.focus());
+      } else if (this.previousFocus?.isConnected) {
+        this.previousFocus.focus();
+      }
+    }
+  },
   methods: {
+    trapFocus(event) {
+      const buttons = this.$refs.dialog.querySelectorAll('button');
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      if ((event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    },
     confirm() {
       this.$emit('confirm');
     },
@@ -53,6 +75,10 @@ export default {
   min-width: 300px;
   max-width: 400px;
   box-shadow: var(--shadow-xl);
+}
+
+.confirm-overlay-critical {
+  z-index: 11000;
 }
 
 .confirm-message {

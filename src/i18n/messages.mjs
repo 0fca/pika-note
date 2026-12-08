@@ -1,5 +1,8 @@
 // Each semantic key supplies English, Polish and Ukrainian in that order.
 const catalog = {
+  'tabs.unsaved': ['Save your changes before leaving this note?', 'Zapisać zmiany przed opuszczeniem notatki?', 'Зберегти зміни перед виходом із нотатки?'],
+  'tabs.save': ['Save', 'Zapisz', 'Зберегти'],
+  'tabs.discard': ['Discard', 'Odrzuć', 'Відкинути'],
   'pdf.title': ['Export PDF', 'Eksportuj PDF', 'Експорт PDF'],
   'pdf.destination': ['Destination', 'Miejsce docelowe', 'Місце призначення'],
   'pdf.download': ['Download', 'Pobierz', 'Завантажити'],

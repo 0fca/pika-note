@@ -173,6 +173,7 @@ test('both FABs share workspace handler; sheet flushes pending cell edits before
   const sheet = component('../../components/editor/SheetEditor.vue');
   const order = [];
   await sheet.methods.preparePdfExport.call({
+    ...sheet.methods,
     maskedCellAdapter: { close: () => order.push('masked') },
     $refs: { sheetEditor: { inputBoxShow: true, inputBoxComplete: () => order.push('grid') } },
     $nextTick: async () => order.push('tick')
@@ -261,7 +262,7 @@ test('late note loads from a closed session do not apply or cache responses afte
       id: 'a', editor: {}, loadRequestId: 0, isUnmounted: false,
       noteService: { getNote: () => new Promise(resolve => { release = resolve; }) },
       applyLoadedNote: note => applied.push(note),
-      $store: { commit: value => applied.push(value) },
+      $store: { getters: { editorTabs: [] }, commit: value => applied.push(value) },
       $nextTick: callback => callback()
     };
     const pending = options.methods.loadNote.call(vm, 'a');
@@ -284,16 +285,24 @@ test('late save completion cannot update a closed note or another active editor'
     });
     const commits = [];
     const vm = {
+      ...options.methods,
       id: 'a', bucketId: 'secret', noteType: 'note', noteTitle: 'Title',
+      isUnmounted: false, isLoadingNote: false, savePromise: null,
+      mountedTabId: 'a', autoSaveJobId: null, editRevision: 0, autoSaveEnabled: false,
       atomAdapter: { serialize: () => 'saved', text: () => 'saved' },
       sheetRows: [{ A: 'saved' }], sheetColumns: [], maskedCells: {},
       $store: { getters: { id: 'a', activeTabId: 'a' }, commit: value => commits.push(value) },
-      noteService: { saveNote: () => new Promise(resolve => { release = resolve; }) }
+      noteService: { saveNote: () => new Promise(resolve => { release = resolve; }) },
+      $refs: {},
+      $nextTick: async () => {}
     };
-    options.methods.save.call(vm);
+    vm.$store.getters.content = 'saved';
+    const pending = vm.save();
+    await new Promise(setImmediate);
+    assert.equal(typeof release, 'function');
     active = false;
     release({ ok: true });
-    await new Promise(setImmediate);
+    assert.equal(await pending, false);
     assert.equal(commits.some(value => value.type === 'updateName' || value.type === 'updateContent'), false);
   }
 });

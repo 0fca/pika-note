@@ -237,6 +237,8 @@
       <!-- Editor Area -->
       <main
         class="editor-main"
+        :inert="transitionBusy"
+        :aria-busy="transitionBusy"
         @keydown.capture="onEditorActivity('keyboard')"
         @mousedown.passive="onEditorActivity('pointer')"
         @mousemove.passive="onEditorPointerMove"
@@ -246,7 +248,7 @@
           v-if="this.$store.getters.loggedIn === true && !isTouchScreen"
           @tab-selected="onTabSelected"
           @tab-reload="reloadPinnedTab"
-          @tabs-empty="onTabsEmpty"
+          @tab-close="closeEditorTab"
         />
         <EmptyEditorState 
           v-if="showEmptyEditorState"
@@ -288,6 +290,15 @@
       @close="pdfExportNote = null" @attached="refreshExportAttachments" />
 
     <ConfirmDialog
+      :visible="Boolean(unsavedDecision)"
+      :message="$t('tabs.unsaved')"
+      :confirmText="$t('tabs.save')"
+      :discardText="$t('tabs.discard')"
+      @confirm="resolveUnsavedDecision('save')"
+      @discard="resolveUnsavedDecision('discard')"
+      @cancel="resolveUnsavedDecision('cancel')"
+    />
+    <ConfirmDialog
       :visible="showDeleteConfirm"
       :message="$t('workspace.deleteConfirm')"
       :confirmText="$t('workspace.delete')"
@@ -319,7 +330,7 @@ import packageJson from '/package.json';
 import UnauthorizedException from "../exceptions/UnauthorizedException";
 import { resolveNoteType } from '@/services/noteContentService';
 import { createBootStrategy } from '@/services/bootStrategy';
-import { clearAllNoteCache, clearNoteCache, getCachedNote, getNoteSession } from '@/services/noteCacheService';
+import { cacheNote, clearAllNoteCache, clearNoteCache, getCachedNote, getNoteSession } from '@/services/noteCacheService';
 import PdfExportDialog from '../editor/PdfExportDialog.vue';
 import { captureEditorPrint } from '@/services/pdfExportService';
 
@@ -348,6 +359,31 @@ export default {
     InfiniteScrollLoader,
     AttachmentBlade,
     PdfExportDialog
+  },
+  async beforeRouteLeave(to) {
+    if (to.params.id === this.$store.getters.id ||
+        (!this.$store.getters.id && (to.path === '/editor' || to.path === '/'))) return true;
+    if (this.transitionBusy || !this.loggedIn) return !this.transitionBusy;
+    return this.runEditorTransition(() => {
+      this.$store.commit('deactivateNote');
+      return true;
+    });
+  },
+  async beforeRouteUpdate(to) {
+    if (this.transitionBusy) {
+      return to.params.id === this.$store.getters.id ||
+        (!this.$store.getters.id && (to.path === '/editor' || to.path === '/'));
+    }
+    if (to.params.id === this.$store.getters.id ||
+        (!to.params.id && to.path === '/editor' && !this.$store.getters.id)) return true;
+    if (!to.params.id) {
+      return this.runEditorTransition(() => {
+        this.$store.commit('clearAllTabs');
+        this.$store.commit({ type: 'updateId', id: '' });
+        return true;
+      });
+    }
+    return this.runEditorTransition(() => this.activateNote(to.params.id, { navigate: false }));
   },
   computed: {
     pdfExportBlocked() {
@@ -382,7 +418,8 @@ export default {
       },
     },
     showEditor() {
-      return this.$store.getters.loggedIn === true && (this.$store.getters.id !== '' || this.$route.path === '/editor');
+      return this.initialBucketsResolved && this.$store.getters.loggedIn === true &&
+        (this.$store.getters.id !== '' || this.$route.path === '/editor');
     },
     showEmptyEditorState() {
       return this.$store.getters.loggedIn === true && this.$store.getters.id === '' && this.$route.path !== '/editor';
@@ -403,7 +440,7 @@ export default {
       return this.$store.getters.bucketUuid;
     },
     editorInstanceKey() {
-      return `${this.$store.getters.activeTabId ?? this.$store.getters.id ?? 'draft'}-${this.$store.getters.noteType}`;
+      return `${this.editorGeneration}-${this.$store.getters.noteType}`;
     },
     inactivityTrackingKey() {
       return [
@@ -449,7 +486,7 @@ export default {
           syncCurrentBucketSelection: () => this.syncCurrentBucketSelection()
         });
 
-        this.bootStrategy.execute({
+        return this.bootStrategy.execute({
           loadNotes: () => {
             this.notes = [];
             this.currentPage = 0;
@@ -481,6 +518,7 @@ export default {
     this.scheduleInactivityAutoClose();
   },
   beforeUnmount() {
+    this.resolveUnsavedDecision('cancel');
     if (this.bootStrategy) this.bootStrategy.cancelled = true;
     window.removeEventListener('keydown', this.handlePrintShortcut, true);
     window.removeEventListener('keydown', this.handleSearchShortcut, true);
@@ -493,6 +531,9 @@ export default {
   },
   data: function () {
     return {
+      transitionBusy: false,
+      unsavedDecision: null,
+      editorGeneration: 0,
       notes: [],
       buckets: [],
       orderString: "ASC",
@@ -532,6 +573,8 @@ export default {
     }
   },
   watch: {
+    loggedIn(value) { if (!value) this.resolveUnsavedDecision('cancel'); },
+    '$store.getters.lastTimeoutClearedAt'() { this.resolveUnsavedDecision('cancel'); },
     editorInstanceKey() { this.pdfExportNote = null; },
     showEditor(value) { if (!value) this.pdfExportNote = null; },
     '$store.getters.drawerOpen'(newVal) {
@@ -546,6 +589,97 @@ export default {
     }
   },
   methods: {
+    resolveUnsavedDecision(choice) {
+      const resolve = this.unsavedDecision;
+      this.unsavedDecision = null;
+      resolve?.(choice);
+    },
+    async runEditorTransition(action) {
+      if (this.transitionBusy) return false;
+      this.transitionBusy = true;
+      const editor = this.$refs.sheetEditor || this.$refs.editor;
+      const timeout = this.$store.getters.lastTimeoutClearedAt;
+      const ownerId = this.$store.getters.id;
+      const ownerSession = getNoteSession(ownerId);
+      if (editor) editor.navigationPending = true;
+      try {
+        await editor?.flushPendingEdits?.();
+        editor?.suspendAutoSave?.();
+        if (editor?.savePromise) await editor.savePromise;
+        if (editor?.hasUnsavedChanges) {
+          const choice = await new Promise(resolve => { this.unsavedDecision = resolve; });
+          if (choice === 'cancel') return false;
+          if (choice === 'save' && !await editor.save()) return false;
+          if (choice === 'discard') {
+            clearNoteCache(this.$store.getters.id);
+            this.$store.commit({ type: 'clearPrefetchedNote' });
+          }
+        }
+        if (!this.loggedIn || this.$store.getters.lastTimeoutClearedAt !== timeout ||
+            (ownerId && getNoteSession(ownerId) !== ownerSession)) return false;
+        return await action() !== false;
+      } catch {
+        toastService.error(this.$t('editor.loadError'));
+        return false;
+      } finally {
+        if (editor) {
+          editor.navigationPending = false;
+          if (!editor.isUnmounted && editor.hasUnsavedChanges) editor.triggerDebouncedAutoSave?.();
+        }
+        this.transitionBusy = false;
+      }
+    },
+    async activateNote(noteId, { navigate = true, force = false } = {}) {
+      if (this.bootStrategy) this.bootStrategy.cancelled = true;
+      const pinned = this.$store.getters.editorTabs.some(tab => tab.id === noteId && tab.pinned);
+      const cached = !force && pinned ? getCachedNote(noteId) : null;
+      const editor = this.$refs.sheetEditor || this.$refs.editor;
+      const revision = editor?.editRevision;
+      const session = getNoteSession(this.$store.getters.id);
+      const timeout = this.$store.getters.lastTimeoutClearedAt;
+      const note = cached || await this.noteService.getNote(noteId);
+      if (!this.loggedIn || timeout !== this.$store.getters.lastTimeoutClearedAt ||
+          session !== getNoteSession(this.$store.getters.id) ||
+          editor?.editRevision !== revision) return false;
+      const bucket = this.buckets.find(entry => entry.id === note.bucketId);
+      if (!bucket) throw new Error('Note bucket unavailable');
+      this.$store.commit('deactivateNote');
+      this.editorGeneration += 1;
+      if (bucket.id !== this.bucketId) {
+        this.$store.commit({ type: 'updateCurrentBucket', bucketName: bucket.text, bucketUuid: bucket.id });
+        this.notes = [];
+        this.currentPage = 0;
+        this.hasMoreNotes = true;
+        this.loadNotes();
+      }
+      this.$store.commit({ type: 'setPrefetchedNote', note: { ...note, id: noteId } });
+      this.$store.commit({ type: 'updateId', id: noteId });
+      this.$store.commit({ type: 'updateNoteType', noteType: resolveNoteType(note) });
+      this.$store.commit({ type: 'updateName', name: note.humanName });
+      this.$store.commit({ type: 'updateLastSavedAt', lastSavedAt: note.timestamp });
+      if (!this.isTouchScreen) {
+        this.$store.commit({ type: 'addOrReplaceTab', id: noteId, title: note.humanName, bucketId: note.bucketId, pinned });
+      }
+      if (navigate && this.$route.params.id !== noteId) await this.$router.push('/editor/' + noteId);
+      return true;
+    },
+    async closeEditorTab(tabId) {
+      const close = async () => {
+        const active = tabId === this.$store.getters.activeTabId;
+        if (active) {
+          const tabs = this.$store.getters.editorTabs;
+          const index = tabs.findIndex(tab => tab.id === tabId);
+          const remaining = tabs.filter(tab => tab.id !== tabId);
+          const next = remaining[Math.min(index, remaining.length - 1)];
+          if (next && await this.selectEditorTab(next.id) === false) return false;
+        }
+        this.$store.commit({ type: 'closeTab', id: tabId });
+        if (active && !this.$store.getters.activeTabId) this.onTabsEmpty();
+        return true;
+      };
+      if (tabId !== this.$store.getters.activeTabId) return close();
+      return this.runEditorTransition(close);
+    },
     handleSearchShortcut(event) {
       if (!this.$store.getters.loggedIn || event.defaultPrevented || event.isComposing
           || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey
@@ -640,21 +774,13 @@ export default {
       this.lastInactivityResetAt = now;
       this.scheduleInactivityAutoClose();
     },
-    closeInactiveTab(expectedTabId) {
+    async closeInactiveTab(expectedTabId) {
       const activeTab = this.getClosableActiveTab();
       if (!activeTab || activeTab.id !== expectedTabId) {
         return;
       }
 
-      this.$store.commit({type: 'closeTab', id: expectedTabId});
-
-      if (this.$store.getters.activeTabId) {
-        this.onTabSelected(this.$store.getters.activeTabId);
-      } else {
-        this.onTabsEmpty();
-      }
-
-      toastService.show(this.$t('workspace.inactivityClosed'));
+      if (await this.closeEditorTab(expectedTabId)) toastService.show(this.$t('workspace.inactivityClosed'));
       this.scheduleInactivityAutoClose();
     },
     loadNotes() {
@@ -796,11 +922,16 @@ export default {
         this.$store.commit({ type: 'setBucketEncryption', buckets: this.buckets });
       }
     },
-    onBucketSelectChange: function(e){
-      if (this.bootStrategy) this.bootStrategy.cancelled = true;
+    async onBucketSelectChange(e) {
       const select = e.target;
+      const previous = this.bucketId;
       const bucketName = select.options[select.selectedIndex].text;
       const bucketUuid = select.value;
+      const changed = await this.runEditorTransition(() => this.changeBucket(bucketName, bucketUuid));
+      if (!changed) select.value = previous;
+    },
+    changeBucket(bucketName, bucketUuid) {
+      if (this.bootStrategy) this.bootStrategy.cancelled = true;
       this.$store.commit({type: 'updateCurrentBucket', bucketName: bucketName, bucketUuid: bucketUuid});
       
       // Reset editor panes when switching buckets
@@ -821,39 +952,11 @@ export default {
       this.loadNotes();
     },
     loadNoteIntoEditor(note) {
-      if (this.bootStrategy) this.bootStrategy.cancelled = true;
-      // Reset inactivity counter on user interaction
-      this.$store.commit('resetInactivityCounter');
-      
-      // Switch bucket if note is in a different bucket
-      if (note.bucketId && note.bucketId !== this.bucketId) {
-        const bucket = this.buckets.find(b => b.id === note.bucketId);
-        if (bucket) {
-          this.$store.commit({type: 'updateCurrentBucket', bucketName: bucket.text, bucketUuid: note.bucketId});
-          this.notes = [];
-          this.currentPage = 0;
-          this.hasMoreNotes = true;
-          this.loadNotes();
-        }
-      }
-      
-      this.$store.commit({type: 'updateId', id: note.id});
-      this.$store.commit({type: 'updateNoteType', noteType: resolveNoteType(note)});
-      this.$store.commit({type: 'updateName', name: note.humanName});
-      this.$store.commit({type: 'updateLastSavedAt', lastSavedAt: note.timestamp});
-      
-      // Add/replace tab (desktop only)
-      if (!this.isTouchScreen) {
-        this.$store.commit({type: 'addOrReplaceTab', id: note.id, title: note.humanName, pinned: false});
-      }
-      
-      if (this.$route.params.id !== note.id) {
-        this.$router.push('/editor/' + note.id);
-      }
-      
-      // Scroll note into view
-      this.$nextTick(() => {
-        this.scrollToNote(note.id);
+      if (note.id === this.$store.getters.id) return;
+      return this.runEditorTransition(async () => {
+        this.$store.commit('resetInactivityCounter');
+        if (!await this.activateNote(note.id)) return false;
+        this.$nextTick(() => this.scrollToNote(note.id));
       });
     },
     restorePinnedTabs(activeNoteId) {
@@ -871,12 +974,18 @@ export default {
       const bucketId = this.bucketId;
 
       Promise.allSettled(
-        pinnedNoteIds.map(noteId => this.noteService.getNote(noteId)
+        pinnedNoteIds.map(noteId => {
+          const cached = getCachedNote(noteId);
+          const reusable = cached && this.buckets.some(bucket => bucket.id === cached.bucketId);
+          return (reusable ? Promise.resolve(cached) : this.noteService.getNote(noteId))
           .then(note => ({
             id: noteId,
             title: note.humanName,
-            bucketId: note.bucketId
-          })))
+            bucketId: note.bucketId,
+            noteType: resolveNoteType(note),
+            note
+          }));
+        })
       ).then(results => {
         if (!this.loggedIn || this.bucketId !== bucketId || getNoteSession(activeNoteId) !== session) return;
         const restoredTabs = results
@@ -885,6 +994,7 @@ export default {
 
         if (restoredTabs.length > 0) {
           this.$store.commit({ type: 'restorePinnedTabs', tabs: restoredTabs });
+          restoredTabs.forEach(tab => cacheNote({ ...tab.note, id: tab.id }));
         }
       });
     },
@@ -901,8 +1011,13 @@ export default {
       this.createNewNoteAndCloseNav();
     },
     createNewNote() {
+      return this.runEditorTransition(() => this.openNewNote());
+    },
+    openNewNote() {
       if (this.bootStrategy) this.bootStrategy.cancelled = true;
       this.$store.commit('resetInactivityCounter');
+      this.$store.commit('deactivateNote');
+      this.editorGeneration += 1;
       this.$store.commit({type: 'updateId', id: ''});
       this.$store.commit({type: 'updateNoteType', noteType: this.$store.getters.draftNoteType});
       this.$store.commit({type: 'updateName', name: ''});
@@ -1108,7 +1223,14 @@ export default {
       }
     },
     onTabSelected(tabId) {
+      if (tabId === this.$store.getters.activeTabId) return;
+      return this.runEditorTransition(() => this.selectEditorTab(tabId));
+    },
+    async selectEditorTab(tabId) {
       if (tabId === NEW_NOTE_TAB_ID) {
+        this.$store.commit('deactivateNote');
+        this.editorGeneration += 1;
+        this.$store.commit({ type: 'setActiveTab', id: tabId });
         this.$store.commit({type: 'updateId', id: ''});
         this.$store.commit({type: 'updateNoteType', noteType: this.$store.getters.draftNoteType});
         this.$store.commit({type: 'updateName', name: ''});
@@ -1121,28 +1243,7 @@ export default {
         return;
       }
 
-      const tab = this.$store.getters.editorTabs.find(editorTab => editorTab.id === tabId);
-      const cachedNote = tab?.pinned ? getCachedNote(tabId) : null;
-      this.$store.commit({type: 'clearPrefetchedNote'});
-      if (cachedNote) {
-        this.$store.commit({type: 'setPrefetchedNote', note: cachedNote});
-      }
-
-      // Load the note for the selected tab
-      const note = cachedNote || this.notes.find(n => n.id === tabId);
-      if (note) {
-        this.$store.commit({type: 'updateId', id: note.id});
-        this.$store.commit({type: 'updateNoteType', noteType: resolveNoteType(note)});
-        this.$store.commit({type: 'updateName', name: note.humanName});
-        this.$store.commit({type: 'updateLastSavedAt', lastSavedAt: note.timestamp});
-      } else {
-        // Note not in current list, load by ID
-        this.$store.commit({type: 'updateId', id: tabId});
-        this.$store.commit({type: 'updateNoteType', noteType: 'note'});
-      }
-      if (this.$route.params.id !== tabId) {
-        this.$router.push('/editor/' + tabId);
-      }
+      return this.activateNote(tabId);
     },
     reloadPinnedTab(tabId) {
       const tab = this.$store.getters.editorTabs.find(editorTab => editorTab.id === tabId);
@@ -1150,14 +1251,13 @@ export default {
         return;
       }
 
-      clearNoteCache(tabId);
-      if (tabId === this.$store.getters.id) {
-        this.$refs.editor?.reloadNote?.();
-        this.$refs.sheetEditor?.reloadNote?.();
-        return;
-      }
-
-      this.onTabSelected(tabId);
+      return this.runEditorTransition(async () => {
+        clearNoteCache(tabId);
+        if (tabId === this.$store.getters.id) {
+          const editor = this.$refs.sheetEditor || this.$refs.editor;
+          await editor?.reloadNote?.();
+        } else await this.activateNote(tabId, { force: true });
+      });
     },
     onTabsEmpty() {
       // All tabs closed, show empty state

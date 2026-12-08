@@ -209,11 +209,14 @@ export default {
   },
   watch: {
     hasUnsavedChanges: {
-      handler(value) { this.$store.commit('setEditorHasUnsavedChanges', value); },
+      handler(value) {
+        if (!this.isUnmounted && this.ownsEditorState()) this.$store.commit('setEditorHasUnsavedChanges', value);
+      },
       immediate: true,
       flush: 'sync'
     },
     id(newId, oldId) {
+      if (this.isUnmounted || !this.ownsEditorState() || newId === this.finalizedDraftId) return;
       if (newId !== oldId && this.editor) {
         if (newId === '') {
           this.loadRequestId += 1;
@@ -242,17 +245,15 @@ export default {
         }
       }
     },
-    noteTitle() {
-      if (this.isReadOnlySheet) {
-        return;
-      }
-      // Only mark as unsaved if this is a user edit, not a programmatic update or note load
-      if (!this.isProgrammaticTitleUpdate && !this.isLoadingNote) {
-        // Mark as having unsaved changes when title changes
-        this.hasUnsavedChanges = true;
-        // Trigger debounced auto-save on title changes
-        this.triggerDebouncedAutoSave();
-      }
+    noteTitle: {
+      handler() {
+        if (this.isReadOnlySheet) return;
+        if (!this.isProgrammaticTitleUpdate && !this.isLoadingNote) {
+          this.markEdited();
+          this.triggerDebouncedAutoSave();
+        }
+      },
+      flush: 'sync'
     },
     noteType(newType) {
       if (newType === 'sheet' && !this.isSheetEditable) {
@@ -285,6 +286,12 @@ export default {
       isLoadingNote: false,
       loadRequestId: 0,
       isUnmounted: false,
+      navigationPending: false,
+      savePromise: null,
+      editRevision: 0,
+      finalizedDraftId: null,
+      mountedTabId: this.$store.getters.activeTabId,
+      autoSaveJobId: null,
       fabOpen: false,
       sheetRows: [],
       isSheetEditable: false
@@ -299,9 +306,13 @@ export default {
     })
   },
   beforeUnmount() {
-    this.$store.commit('setEditorHasUnsavedChanges', false);
-    this.$store.commit({ type: 'updateIsSaving', isSaving: false });
+    if (this.ownsEditorState()) {
+      this.$store.commit('setEditorHasUnsavedChanges', false);
+      this.$store.commit({ type: 'updateIsSaving', isSaving: false });
+      this.$store.commit({type: 'updateIntervalId', autoSaveJobId: 0});
+    }
     this.isUnmounted = true;
+    window.removeEventListener('beforeunload', this.handleBeforeUnload);
     this.loadRequestId += 1;
     document.removeEventListener('click', this.handleClickOutsideFab);
     if (this.autoSaveDebounceTimer) {
@@ -314,11 +325,10 @@ export default {
     }
     this.sheetRows = [];
     this.noteTitle = '';
-    const id = this.$store.getters.autoSaveJobId;
-    clearInterval(id);
-    this.$store.commit({type: 'updateIntervalId', autoSaveJobId: 0});
+    clearInterval(this.autoSaveJobId);
   },
   mounted() {
+    window.addEventListener('beforeunload', this.handleBeforeUnload);
     document.addEventListener('click', this.handleClickOutsideFab);
     // Initialize autoSaveEnabled from localStorage and sync with store
     const savedAutoSave = localStorage.getItem('autoSaveEnabled');
@@ -364,6 +374,39 @@ export default {
     }
   },
   methods: {
+    ownsEditorState() {
+      return this.$store.getters.activeTabId === this.mountedTabId &&
+        (this.autoSaveJobId === null || this.$store.getters.autoSaveJobId === this.autoSaveJobId);
+    },
+    markEdited() {
+      if (this.isUnmounted) return;
+      this.editRevision += 1;
+      this.hasUnsavedChanges = true;
+    },
+    handleBeforeUnload(event) {
+      if (this.isUnmounted || (!this.hasUnsavedChanges && !this.savePromise)) return;
+      event.preventDefault();
+      event.returnValue = '';
+    },
+    suspendAutoSave() {
+      clearTimeout(this.autoSaveDebounceTimer);
+      this.autoSaveDebounceTimer = null;
+    },
+    async flushPendingEdits() {
+      if (this.isUnmounted) return;
+      const grid = this.$refs.sheetEditor;
+      if (grid?.inputBoxShow || grid?.inputBoxChanged) grid.inputBoxComplete();
+      await this.$nextTick();
+      if (this.isUnmounted || this.noteType === 'sheet' || !this.atomAdapter) return;
+      const content = this.atomAdapter.serialize();
+      const text = this.atomAdapter.text();
+      if (content !== this.$store.getters.content) this.onTextContentChanged(content, text);
+      await this.$nextTick();
+    },
+    savedRevision() {
+      return JSON.stringify([this.noteTitle, this.noteType, this.noteType === 'sheet'
+        ? serializeSheetRows(this.sheetRows) : this.atomAdapter.serialize()]);
+    },
     preserveAtomSelection(event) {
       this.atomAdapter?.rememberSelection();
       event.preventDefault();
@@ -381,7 +424,7 @@ export default {
       if (!this.isLoadingNote) {
         this.$store.commit({type: 'updateLock', updateLock: true});
         this.runEditTimeout();
-        this.hasUnsavedChanges = true;
+        this.markEdited();
         this.triggerDebouncedAutoSave();
       }
     },
@@ -402,7 +445,7 @@ export default {
       if (noteType === 'sheet') {
         this.isSheetEditable = true;
         this.sheetRows = extractSheetRows(note.content);
-        this.$store.commit({type: 'updateContent', content: ''});
+        this.$store.commit({type: 'updateContent', content: note.content});
         this.atomAdapter.replaceContent('');
         this.$store.commit({type: 'setCharactersCount', count: 0});
       } else {
@@ -447,6 +490,7 @@ export default {
       // Defer clearing the loading flag so that async MediumEditor
       // MutationObserver events still see isLoadingNote === true.
       this.$nextTick(() => {
+        if (this.isUnmounted || this.id !== noteId) return;
         this.isLoadingNote = false;
         this.hasUnsavedChanges = false;
         if (this.autoSaveDebounceTimer) {
@@ -515,7 +559,7 @@ export default {
       }
 
       this.$store.commit('resetInactivityCounter');
-      this.hasUnsavedChanges = true;
+      this.markEdited();
       this.triggerDebouncedAutoSave();
     },
     addSheetRow() {
@@ -546,17 +590,19 @@ export default {
         const session = getNoteSession(noteId);
         const requestId = ++this.loadRequestId;
         this.isLoadingNote = true;
-        const cachedNote = useCache ? getCachedNote(noteId) : null;
+        const cachedNote = useCache && this.$store.getters.editorTabs.some(tab => tab.id === noteId && tab.pinned)
+          ? getCachedNote(noteId) : null;
         let noteLoaded = Boolean(cachedNote);
         if (cachedNote) {
           this.applyLoadedNote(cachedNote);
         }
-        return this.noteService.getNote(noteId)
+        const request = cachedNote ? Promise.resolve(cachedNote) : this.noteService.getNote(noteId);
+        return request
           .then(note => {
             if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
               return;
             }
-            this.applyLoadedNote(note, true);
+            if (!cachedNote) this.applyLoadedNote(note, true);
             noteLoaded = true;
           }).catch(() => {
             if (this.isUnmounted || this.id !== noteId || !isNoteSessionActive(noteId, session) || requestId !== this.loadRequestId) {
@@ -592,112 +638,113 @@ export default {
       }
 
       clearNoteCache(this.id);
-      this.loadNote(this.id, { useCache: false });
+      return this.loadNote(this.id, { useCache: false });
     },
-    save: function () {
-      if (this.isUnmounted) return;
-      const ownerId = this.id;
-      const session = getNoteSession(ownerId);
-      const ownerTabId = this.$store.getters.activeTabId;
+    save() {
+      if (this.savePromise) return this.savePromise;
+      if (this.isUnmounted || this.isLoadingNote || !this.ownsEditorState()) return Promise.resolve(false);
+      this.suspendAutoSave();
+      let ownerId = this.id;
+      let ownerTabId = this.$store.getters.activeTabId;
+      let session = getNoteSession(ownerId);
       const ownerBucketId = this.bucketId;
       const ownerTimeout = this.$store.getters.lastTimeoutClearedAt;
-      const canApply = () => !this.isUnmounted && this.id === ownerId &&
-        this.$store.getters.activeTabId === ownerTabId && this.bucketId === ownerBucketId &&
-        this.$store.getters.lastTimeoutClearedAt === ownerTimeout &&
+      const canApply = () => !this.isUnmounted && this.ownsEditorState() &&
+        this.id === ownerId && this.$store.getters.activeTabId === ownerTabId &&
+        this.bucketId === ownerBucketId && this.$store.getters.lastTimeoutClearedAt === ownerTimeout &&
         (!ownerId || isNoteSessionActive(ownerId, session));
-      if (this.isReadOnlySheet) {
-        toastService.warning(t('editor.readOnly'));
-        return;
-      }
-      // Reset auto-save debounce timer when user manually saves
-      if (this.autoSaveDebounceTimer) {
-        clearTimeout(this.autoSaveDebounceTimer);
-        this.autoSaveDebounceTimer = null;
-      }
-      
-      // Always use the noteTitle from the input field
-      const titleValue = this.noteTitle;
-      
-      if (titleValue) {
-        const content = this.noteType === 'sheet'
-          ? serializeSheetRows(this.sheetRows)
-          : this.atomAdapter.serialize();
-        const rawContent = this.noteType === 'sheet'
-          ? stringifySheetRows(this.sheetRows)
-          : this.atomAdapter.text();
-        const hasContent = this.noteType === 'sheet'
-          ? hasSheetContent(this.sheetRows)
-          : rawContent.trim().length > 0;
-
-        if (!hasContent) {
-          toastService.warning(t(this.noteType === 'sheet'
-            ? 'editor.addSheetData'
-            : 'editor.addNoteText'));
-          return;
+      this.$store.commit({type: 'updateIsSaving', isSaving: true});
+      const promise = Promise.resolve().then(async () => {
+        await this.flushPendingEdits();
+        if (!canApply()) return false;
+        if (this.isReadOnlySheet) {
+          toastService.warning(t('editor.readOnly'));
+          return false;
         }
-        this.$store.commit({type: 'updateIsSaving', isSaving: true});
-        if (this.$store.getters.id) {
-          this.noteService.saveNote(this.id, titleValue, content, rawContent, this.noteType)
-          .then((r) => {
-            if (!canApply()) return;
-            if(r.ok){
-              toastService.success(t('editor.saved'));
-              const now = new Date();
-              this.$store.commit({type: 'updateLastSavedAt', lastSavedAt: `${now.toISOString()}`});
-              // Update the title in store after saving
-              this.$store.commit({type: 'updateName', name: titleValue});
-             // Update tab title
-             this.$store.commit({type: 'updateTabTitle', id: this.id, title: titleValue});
-             // Reset unsaved changes flag
-             this.hasUnsavedChanges = false;
-             // Emit event to parent to reload notes list
-             this.$emit('note-saved');
-           } else {
-             toastService.error(t('editor.serverError', { status: r.status }));
-           }
-           this.$store.commit({type: 'updateIsSaving', isSaving: false});
-          }).catch(() => {
-           if (!canApply()) return;
-           toastService.error(t('editor.unexpectedError'));
-           this.$store.commit({type: 'updateIsSaving', isSaving: false});
-          });
-        } else {
-          this.noteService.addNote(this.bucketId, titleValue, content, rawContent, this.noteType).then((r) => {
-           if (!canApply()) return;
-           if(r.ok){
-             r.json().then(json => {
-               if (!canApply()) return;
-               const id = json.payload.id;
-               this.$store.commit({type: 'updateId', id: id});
-               this.$store.commit({type: 'updateName', name: titleValue});
-               this.$store.commit({type: 'updateDraftNoteType', noteType: 'note'});
-               // Rename the Untitled draft tab in place
-               this.$store.commit({type: 'finalizeNewNoteTab', id: id, title: titleValue});
-               const now = new Date();
-               this.$store.commit({type: 'updateLastSavedAt', lastSavedAt: `${now.toISOString()}`});
-               // Reset unsaved changes flag
-               this.hasUnsavedChanges = false;
-               // Update URL to reflect the new note id
-               if (this.$route.params.id !== id) {
-                 this.$router.replace('/editor/' + id);
-               }
-               // Emit event to parent to reload notes list
-               this.$emit('note-saved');
-             });
-             toastService.success(t('editor.created'))
-           } else {
-             toastService.error(t('editor.serverError', { status: r.status }));
-           }
-           this.$store.commit({type: 'updateIsSaving', isSaving: false});
-          }).catch(() => {
-           if (!canApply()) return;
-           toastService.error(t('editor.unexpectedError'));
-           this.$store.commit({type: 'updateIsSaving', isSaving: false});
-          });
+        const titleValue = this.noteTitle;
+        if (!titleValue?.trim()) {
+          toastService.warning(t('editor.addTitle'));
+          return false;
         }
-      } else {
-        toastService.warning(t('editor.addTitle'))
-      }
+        const noteType = this.noteType;
+        const content = noteType === 'sheet' ? serializeSheetRows(this.sheetRows) : this.atomAdapter.serialize();
+        const rawContent = noteType === 'sheet' ? stringifySheetRows(this.sheetRows) : this.atomAdapter.text();
+        if (!(noteType === 'sheet' ? hasSheetContent(this.sheetRows) : rawContent.trim().length > 0)) {
+          toastService.warning(t(noteType === 'sheet' ? 'editor.addSheetData' : 'editor.addNoteText'));
+          return false;
+        }
+        const revision = this.editRevision;
+        const snapshot = this.savedRevision();
+        const creating = !ownerId;
+        const response = await (creating
+          ? this.noteService.addNote(ownerBucketId, titleValue, content, rawContent, noteType)
+          : this.noteService.saveNote(ownerId, titleValue, content, rawContent, noteType));
+        if (!canApply()) return false;
+        if (!response.ok) {
+          toastService.error(t('editor.serverError', { status: response.status }));
+          return false;
+        }
+        if (creating) {
+          const json = await response.json();
+          if (!canApply()) return false;
+          const id = json.payload.id;
+          if (!id) throw new Error('Missing created note id');
+          this.finalizedDraftId = id;
+          ownerId = id;
+          this.$store.commit({type: 'updateId', id});
+          this.$store.commit({type: 'updateDraftNoteType', noteType: 'note'});
+          this.$store.commit({type: 'finalizeNewNoteTab', id, title: titleValue});
+          ownerTabId = this.$store.getters.activeTabId;
+          this.mountedTabId = ownerTabId;
+          session = getNoteSession(id);
+          this.$store.commit({type: 'updateContent', content: noteType === 'sheet'
+            ? serializeSheetRows(this.sheetRows) : this.atomAdapter.serialize()});
+          this.$store.commit({type: 'updateRawText', content: noteType === 'sheet'
+            ? stringifySheetRows(this.sheetRows) : this.atomAdapter.text()});
+          this.$store.commit({type: 'setCharactersCount', count: noteType === 'sheet'
+            ? stringifySheetRows(this.sheetRows).length : this.atomAdapter.text().length});
+          this.$store.commit('setEditorHasUnsavedChanges', this.hasUnsavedChanges);
+          this.$store.commit({type: 'updateIsSaving', isSaving: true});
+        }
+        await this.flushPendingEdits();
+        if (!canApply()) return false;
+        const unchanged = revision === this.editRevision && snapshot === this.savedRevision();
+        this.hasUnsavedChanges = !unchanged;
+        this.$store.commit({type: 'updateName', name: titleValue});
+        this.$store.commit({type: 'updateTabTitle', id: ownerId, title: titleValue});
+        const lastSavedAt = new Date().toISOString();
+        this.$store.commit({type: 'updateLastSavedAt', lastSavedAt});
+        cacheNote({
+          id: ownerId,
+          bucketId: ownerBucketId,
+          humanName: this.noteTitle,
+          noteType: this.noteType,
+          content: this.noteType === 'sheet'
+            ? serializeSheetRows(this.sheetRows) : this.atomAdapter.serialize(),
+          timestamp: lastSavedAt
+        }, session);
+        toastService.success(t(creating ? 'editor.created' : 'editor.saved'));
+        this.$emit('note-saved');
+        if (creating && this.$route.params.id !== ownerId) {
+          await this.$router.replace('/editor/' + ownerId);
+        }
+        if (!canApply()) return false;
+        const saved = unchanged && revision === this.editRevision && snapshot === this.savedRevision();
+        if (!saved) this.hasUnsavedChanges = true;
+        return saved;
+      }).catch(() => {
+        if (canApply()) toastService.error(t('editor.unexpectedError'));
+        return false;
+      }).finally(() => {
+        if (this.savePromise !== promise) return;
+        this.savePromise = null;
+        if (!this.isUnmounted && this.ownsEditorState()) {
+          this.$store.commit({type: 'updateIsSaving', isSaving: false});
+          if (this.hasUnsavedChanges) this.triggerDebouncedAutoSave();
+        }
+      });
+      this.savePromise = promise;
+      return promise;
     },
     clearAll: function () {
       if (this.isReadOnlySheet) {
@@ -722,11 +769,12 @@ export default {
           this.triggerDebouncedAutoSave();
         }
       }, 300000);
+      this.autoSaveJobId = autoSaveJobId;
       this.$store.commit({type: 'updateIntervalId', autoSaveJobId: autoSaveJobId});
     },
     
     triggerDebouncedAutoSave() {
-      if (this.isReadOnlySheet) {
+      if (this.isUnmounted || this.navigationPending || this.isLoadingNote || this.isReadOnlySheet) {
         return;
       }
       // Only trigger debounced auto-save if enabled
@@ -746,7 +794,7 @@ export default {
     },
     
     performAutoSave() {
-      if (this.isUnmounted) return;
+      if (this.isUnmounted || this.navigationPending || !this.autoSaveEnabled) return;
       if (this.isReadOnlySheet) {
         return;
       }

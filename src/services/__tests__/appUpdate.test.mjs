@@ -192,7 +192,10 @@ test('update action guards unsaved edits and in-flight saves even if invoked dir
 
 test('pending sheet input is protected before delayed grid commits, but filtering is not dirty', () => {
   const sheet = component('../../components/editor/SheetEditor.vue');
-  const view = { hasUnsavedChanges: false, isLoadingNote: false };
+  const view = {
+    hasUnsavedChanges: false, isLoadingNote: false, editRevision: 0,
+    markEdited: sheet.methods.markEdited
+  };
   sheet.methods.markPendingCellEdit.call(view, { target: { matches: () => true } });
   assert.equal(view.hasUnsavedChanges, true);
   view.hasUnsavedChanges = false;

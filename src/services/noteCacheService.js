@@ -1,3 +1,5 @@
+import { isSnapshotContentEligible } from './noteSnapshotPolicy';
+
 const NOTE_CACHE_PREFIX = 'pika-note:note-cache:';
 const LEGACY_NOTE_CONTENT_KEY = 'content';
 const LEGACY_SHEET_UNDO_KEY = 'pika-note-sheet-editor-undo-snapshots';
@@ -21,6 +23,10 @@ export function isNoteSessionActive(noteId, session) {
   return Boolean(session) && sessions.get(noteId) === session;
 }
 
+export function deactivateNoteSession(noteId) {
+  if (noteId) sessions.set(noteId, null);
+}
+
 export function setNoteCacheMetadata(noteId, details = {}) {
   if (!noteId) return;
   const previous = metadata.get(noteId) || {};
@@ -35,7 +41,7 @@ export function setNoteCacheMetadata(noteId, details = {}) {
 export function closeNoteSession(noteId, details = {}) {
   const cached = getCachedNote(noteId);
   const policy = { ...cached, ...metadata.get(noteId), ...details };
-  sessions.set(noteId, null);
+  deactivateNoteSession(noteId);
   metadata.delete(noteId);
   if (policy.encrypted !== false) clearNoteCache(noteId);
 }
@@ -48,7 +54,8 @@ export function reconcileNoteCacheAtStartup() {
     if (key?.startsWith(NOTE_CACHE_PREFIX)) keys.push(key);
   }
   keys.forEach(key => {
-    if (parseCacheRecord(localStorage.getItem(key))?.note?.encrypted !== false) {
+    const note = parseCacheRecord(localStorage.getItem(key))?.note;
+    if (note?.encrypted !== false || !isSnapshotContentEligible(note)) {
       localStorage.removeItem(key);
     }
   });
@@ -83,9 +90,19 @@ export function cacheNote(note, session = getNoteSession(note?.id)) {
   if (!isNoteSessionActive(note.id, session)) return;
   const previous = getCachedNote(note.id);
   const merged = { ...previous, ...note, ...metadata.get(note.id) };
+  if (!isSnapshotContentEligible(merged)) {
+    clearNoteCache(note.id);
+    return;
+  }
 
+  const unchanged = previous && previous.content === merged.content &&
+    previous.humanName === merged.humanName &&
+    (previous.noteType ?? 'note') === (merged.noteType ?? 'note') &&
+    (previous.timestamp ?? null) === (merged.timestamp ?? null);
   localStorage.setItem(`${NOTE_CACHE_PREFIX}${note.id}`, JSON.stringify({
-    cachedAt: new Date().toISOString(),
+    cachedAt: unchanged
+      ? parseCacheRecord(localStorage.getItem(`${NOTE_CACHE_PREFIX}${note.id}`)).cachedAt
+      : new Date().toISOString(),
     note: merged
   }));
 }
@@ -97,7 +114,8 @@ export function getCachedNote(noteId) {
 
   const key = `${NOTE_CACHE_PREFIX}${noteId}`;
   const record = parseCacheRecord(localStorage.getItem(key));
-  if (isStaleCacheRecord(record) || !record?.note || record.note.id !== noteId) {
+  if (isStaleCacheRecord(record) || !record?.note || record.note.id !== noteId ||
+      !isSnapshotContentEligible(record.note)) {
     localStorage.removeItem(key);
     return null;
   }

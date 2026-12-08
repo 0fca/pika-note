@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
+import { parseDocument } from 'htmlparser2';
+import { findOne } from 'domutils';
 
 const require = createRequire(import.meta.url);
 const babel = require('@babel/core');
@@ -19,9 +21,24 @@ function setup() {
     removeItem: key => entries.delete(key),
     key: index => [...entries.keys()][index]
   };
+  const document = {
+    createElement() {
+      return {
+        set innerHTML(html) { this.root = parseDocument(html); },
+        get content() {
+          return { querySelector: () => findOne(node => Object.hasOwn(node.attribs, 'data-pika-mask') ||
+            (node.name === 'input' && node.attribs.type?.toLowerCase() === 'password'), this.root.children) };
+        }
+      };
+    }
+  };
+  const policyModule = { exports: {} };
+  runInNewContext(compile(readFileSync(new URL('../noteSnapshotPolicy.js', import.meta.url), 'utf8')), {
+    module: policyModule, exports: policyModule.exports, document
+  });
   const module = { exports: {} };
   runInNewContext(compile(readFileSync(new URL('../noteCacheService.js', import.meta.url), 'utf8')), {
-    module, exports: module.exports, localStorage
+    module, exports: module.exports, localStorage, require: () => policyModule.exports
   });
   const cache = module.exports;
   let config;
@@ -116,7 +133,7 @@ test('startup conservatively migrates unknown records and preserves plain two-da
   const { cache, localStorage } = setup();
   const record = (id, encrypted, age = 0) => JSON.stringify({
     cachedAt: new Date(Date.now() - age).toISOString(),
-    note: { id, ...(encrypted === undefined ? {} : { encrypted }) }
+    note: { id, content: '', ...(encrypted === undefined ? {} : { encrypted }) }
   });
   for (const [id, encrypted, age] of [
     ['secret', true], ['legacy', undefined], ['unknown', null], ['plain', false],
@@ -130,4 +147,69 @@ test('startup conservatively migrates unknown records and preserves plain two-da
   assert.equal(localStorage.getItem('pika-note:note-cache:plain'), plain);
   cache.clearAllNoteCache();
   assert.equal(localStorage.length, 0);
+});
+
+test('ordinary legacy sheet wrappers remain eligible without losing TTL on metadata hydration', () => {
+  for (const content of [JSON.stringify({ csv: 'a,b\nc,d' }), JSON.stringify({ rows: [['a', 'b']] })]) {
+    const { cache, entries, open } = setup();
+    open('note', 'plain');
+    cache.cacheNote({ id: 'note', content });
+    const key = 'pika-note:note-cache:note';
+    const record = JSON.parse(entries.get(key));
+    record.cachedAt = new Date(Date.now() - 60000).toISOString();
+    entries.set(key, JSON.stringify(record));
+    cache.cacheNote({ id: 'note', timestamp: null, noteType: 'note' });
+    assert.equal(cache.getCachedNote('note').content, content);
+    assert.equal(JSON.parse(entries.get(key)).cachedAt, record.cachedAt);
+  }
+});
+
+test('masked rich text and sheets never persist, including partial writes and legacy snapshots', () => {
+  for (const content of [
+    '<span data-pika-mask="1"><input type="password" value="secret"></span>',
+    '<input type="PASSWORD" value="">',
+    JSON.stringify({ content: '<span data-pika-mask="1">revealed</span>' }),
+    JSON.stringify({ columns: [], rows: [], presentation: { version: 1, maskedCells: { row: ['a'] } } }),
+    JSON.stringify({ content: JSON.stringify({ columns: [], rows: [], presentation: { maskedCells: { row: ['a'] } } }) })
+  ]) {
+    const { cache, entries, localStorage, open } = setup();
+    open('note', 'plain');
+    cache.cacheNote({ id: 'note', content });
+    assert.equal(entries.has('pika-note:note-cache:note'), false);
+    cache.cacheNote({ id: 'note', humanName: 'partial metadata' });
+    assert.equal(entries.has('pika-note:note-cache:note'), false);
+    localStorage.setItem('pika-note:note-cache:note', JSON.stringify({
+      cachedAt: new Date().toISOString(), note: { id: 'note', content, encrypted: false }
+    }));
+    assert.equal(cache.getCachedNote('note'), null);
+    assert.equal(entries.has('pika-note:note-cache:note'), false);
+    localStorage.setItem('pika-note:note-cache:note', JSON.stringify({
+      cachedAt: new Date().toISOString(), note: { id: 'note', content, encrypted: false }
+    }));
+    cache.reconcileNoteCacheAtStartup();
+    assert.equal(entries.has('pika-note:note-cache:note'), false);
+  }
+});
+
+test('mask-looking text remains eligible and hydration does not extend snapshot TTL', () => {
+  const { cache, entries, open } = setup();
+  open('note', 'plain');
+  const content = '&lt;span data-pika-mask="1"&gt;not a mask&lt;/span&gt;';
+  cache.cacheNote({ id: 'note', content });
+  const key = 'pika-note:note-cache:note';
+  const record = JSON.parse(entries.get(key));
+  record.cachedAt = new Date(Date.now() - 60000).toISOString();
+  entries.set(key, JSON.stringify(record));
+  cache.cacheNote({ ...cache.getCachedNote('note') });
+  assert.equal(JSON.parse(entries.get(key)).cachedAt, record.cachedAt);
+});
+
+test('deactivation invalidates callbacks while preserving ordinary encrypted pinned snapshots', () => {
+  const { cache, commit, open } = setup();
+  open('note', 'secret');
+  const session = cache.getNoteSession('note');
+  commit('deactivateNote');
+  cache.cacheNote({ id: 'note', content: 'late' }, session);
+  assert.equal(cache.getCachedNote('note').content, 'sensitive text');
+  assert.equal(cache.getNoteSession('note'), null);
 });

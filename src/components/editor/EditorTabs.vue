@@ -22,7 +22,7 @@
 <script>
 export default {
   name: 'EditorTabs',
-  emits: ['tab-selected', 'tabs-empty', 'tab-reload'],
+  emits: ['tab-selected', 'tab-close', 'tab-reload'],
   computed: {
     tabs() {
       return this.$store.getters.editorTabs;
@@ -34,7 +34,6 @@ export default {
   methods: {
     selectTab(id) {
       if (id !== this.activeTabId) {
-        this.$store.commit({ type: 'setActiveTab', id });
         this.$emit('tab-selected', id);
       }
     },
@@ -42,13 +41,7 @@ export default {
       this.$store.commit({ type: 'addPinnedTab', id });
     },
     closeTab(id) {
-      const wasActive = id === this.activeTabId;
-      this.$store.commit({ type: 'closeTab', id });
-      if (wasActive && this.$store.getters.activeTabId) {
-        this.$emit('tab-selected', this.$store.getters.activeTabId);
-      } else if (wasActive) {
-        this.$emit('tabs-empty');
-      }
+      this.$emit('tab-close', id);
     },
     reloadTab(id) {
       this.$emit('tab-reload', id);

@@ -7,7 +7,7 @@ import WorkspaceLayout from "@/components/workspace/WorkspaceLayout"
 import Callback from "@/components/Callback"
 import { createStore } from 'vuex'
 import VueExcelEditor from 'vue3-excel-editor'
-import { cacheNote, openNoteSession, closeNoteSession, setNoteCacheMetadata, reconcileNoteCacheAtStartup } from '@/services/noteCacheService'
+import { cacheNote, openNoteSession, closeNoteSession, deactivateNoteSession, setNoteCacheMetadata, reconcileNoteCacheAtStartup } from '@/services/noteCacheService'
 
 const NEW_NOTE_TAB_ID = '__new_note__';
 const PINNED_NOTE_TAB_IDS_STORAGE_KEY = 'pinnedNoteTabIds';
@@ -196,6 +196,15 @@ const store = createStore({
     },
     updateName(state, payload){
       state.name = payload.name;
+    },
+    deactivateNote(state) {
+      if (state.id) {
+        // Rotate ownership even if a pinned tab shell remains open.
+        deactivateNoteSession(state.id);
+      }
+      state.prefetchedNote = null;
+      state.content = '';
+      state.rawText = '';
     },
     updateId(state, payload){
       // Touch devices also have a logical editor session, even without the tab bar.

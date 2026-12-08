@@ -32,6 +32,7 @@ function load(source, dependencies) {
     require: name => name === '@/i18n' ? localization
       : name === '@/i18n/editorLabels' ? editorLabels : dependencies[name] || {},
     document,
+    window: { addEventListener() {}, removeEventListener() {} },
     localStorage: { getItem: () => null },
     MutationObserver: class { observe() {} disconnect() {} }
   });
@@ -91,7 +92,10 @@ function fixture({ deferTicks = false, cachedNote = null } = {}) {
     vue: { markRaw: value => value },
     'medium-editor': { __esModule: true, default: function () { return editor; } },
     '@/services/noteService': { __esModule: true, default: class {} },
-    '@/services/noteCacheService': { cacheNote() {}, getCachedNote: () => cachedNote },
+    '@/services/noteCacheService': {
+      cacheNote() {}, getCachedNote: () => cachedNote,
+      getNoteSession: () => 1, isNoteSessionActive: () => true
+    },
     './extensions/editorAtomExtensions': { createEditorAtomExtensions: () => ({}) },
     './adapters/textEditorAtomAdapter': { createTextEditorAtomAdapter },
     '@/services/noteContentService': {
@@ -109,7 +113,7 @@ function fixture({ deferTicks = false, cachedNote = null } = {}) {
     noteType: 'note',
     loadRequestId: 0,
     isUnmounted: false,
-    $store: { getters: {}, commit() {} },
+    $store: { getters: { editorTabs: cachedNote ? [{ id: cachedNote.id, pinned: true }] : [] }, commit() {} },
     runAutoSaveJob() {},
     updateAtomStatuses() {},
     onTextContentChanged() { assert.fail('Loading content must not mark the note dirty'); },
@@ -141,7 +145,7 @@ for (const source of ['server', 'prefetched', 'cached']) {
         component.methods.applyPrefetchedNote.call(view, note.id);
       } else {
         view.noteService.getNote = () => source === 'cached'
-          ? Promise.reject(new Error('offline'))
+          ? assert.fail('Pinned cached notes must not trigger a GET')
           : Promise.resolve(note);
         await component.methods.loadNote.call(view, note.id);
       }
@@ -187,11 +191,13 @@ test('deferred autofocus does not target a closed, replaced, or still-loading ed
 
 for (const prefetched of [false, true]) {
   test(`loaded ${prefetched ? 'prefetched' : 'server'} content hides the placeholder without focus`, () => {
-    const { classes, root, view, component } = fixture();
+    const { classes, root, view, component, focusCalls } = fixture();
     component.mounted.call(view);
+    view.focusLoadedNote = () => {};
     try {
       assert.equal(classes.has('medium-editor-placeholder'), true);
       const note = { id: 'existing', content: '<p>Loaded first line</p>', humanName: 'Note' };
+      view.id = note.id;
       if (prefetched) {
         view.consumePrefetchedNote = () => note;
         component.methods.applyPrefetchedNote.call(view, note.id);
@@ -201,6 +207,7 @@ for (const prefetched of [false, true]) {
       assert.equal(root.innerHTML, note.content);
       assert.equal(classes.has('medium-editor-placeholder'), false);
       assert.equal(view.hasUnsavedChanges, false);
+      assert.equal(focusCalls.length, 0);
 
       view.atomAdapter.replaceContent('');
       assert.equal(classes.has('medium-editor-placeholder'), true);
