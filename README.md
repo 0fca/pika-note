@@ -23,13 +23,18 @@ are retried only explicitly; an attachment-pending result retries attachment to
 the already stored file. Temporary exports expire on the API (15 minutes by default).
 PDF data is never added to browser note snapshots.
 
-Note snapshots retain the existing two-day TTL only for buckets explicitly
-reported as unencrypted. Closing an editor tab (including replacement, bucket
-switch and inactivity) removes encrypted or unknown snapshots. Switching between
-still-open pinned tabs is not closure. Startup discards leftover encrypted and
-unknown snapshots, including legacy records without encryption metadata; logout
-and deletion retain their hard invalidations. This is local application-tab
-cleanup, not cross-device coordination or a guarantee of physical memory erasure.
+Open-note snapshots live in a session-scoped RAM cache (L1), including masked and
+encrypted notes. Switching between open pinned tabs reuses the snapshot without
+refreshing it. Closing, replacement, bucket reset and inactivity evict the session
+and its RAM snapshot; logout and deletion retain hard invalidation. Only unmasked
+notes in explicitly unencrypted buckets may enter localStorage (L2), with a 24-hour
+TTL. Masking or an encryption-policy change purges persistent data immediately.
+Startup and cache reads reject expired, masked, encrypted, unknown and malformed
+snapshots. Unchanged snapshot reuse does not renew the TTL. Reload explicitly
+invalidates both levels. Local cache cleanup is not physical memory erasure or
+cross-browser-tab coordination. Editor ownership and save-lifecycle refactoring
+are deliberately deferred; no PR #28 navigation guards or transition orchestration
+are included.
 
 ## Localization
 
