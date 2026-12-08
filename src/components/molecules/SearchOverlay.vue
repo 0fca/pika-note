@@ -2,7 +2,6 @@
   <transition name="search-overlay">
     <div v-if="visible" class="search-overlay-backdrop" @click.self="close">
       <div id="note-search-palette" class="search-overlay-panel" role="dialog" aria-modal="true" :aria-label="$t('common.search')">
-        <span v-if="connectionStatus" class="connection-status-label">{{ connectionStatus }}</span>
         <div class="search-input-wrapper">
           <span class="material-symbols-outlined search-icon">search</span>
           <input
@@ -15,61 +14,46 @@
             @input="onInput"
             @keydown.esc="close"
             @keydown.enter="onEnterKey"
+            :maxlength="useAiSearch ? 500 : undefined"
           />
           <label class="ai-toggle" :title="$t(useAiSearch ? 'search.keyword' : 'search.ai')">
-            <input type="checkbox" v-model="useAiSearch" @change="onAiToggle" />
+            <input type="checkbox" v-model="useAiSearch" @change="onAiToggle" :aria-label="$t('search.aiLabel')" />
             <span class="ai-toggle-label">{{ $t('search.aiLabel') }}</span>
           </label>
-          <button v-if="query" class="clear-btn" :aria-label="$t('search.clear')" @click="clearQuery">
+          <button v-if="useAiSearch" type="button" class="ask-action ask-submit" :disabled="!query.trim() || !bucketId || aiState === 'loading'" @click="performAiSearch">{{ $t('search.askSubmit') }}</button>
+          <button v-if="query" type="button" class="clear-btn" :aria-label="$t('search.clear')" @click="clearQuery">
             <span class="material-symbols-outlined">close</span>
           </button>
         </div>
         <div class="search-results">
           <template v-if="useAiSearch">
-            <div v-if="aiStreaming || aiResponseText || aiThinkingText || aiError || aiResults.length" class="ai-response">
-              <div v-if="aiIsThinking && !aiResponseText" class="ai-thinking-collapsed">
-                <button class="ai-thinking-toggle" @click="thinkingActiveExpanded = !thinkingActiveExpanded">
-                  <span class="material-symbols-outlined ai-thinking-chevron" :class="{ expanded: thinkingActiveExpanded }">chevron_right</span>
-                  <span class="material-symbols-outlined ai-thinking-icon-sm">psychology</span>
-                  <span>{{ $t('search.thinking') }}<span class="ai-thinking-dots-inline"><span>.</span><span>.</span><span>.</span></span></span>
-                </button>
-                <div v-if="thinkingActiveExpanded" class="ai-thinking-text-collapsed">{{ aiThinkingText }}<span class="ai-cursor">|</span></div>
-              </div>
-              <div v-if="aiThinkingText && (aiResponseText || !aiIsThinking)" class="ai-thinking-collapsed">
-                <button class="ai-thinking-toggle" @click="thinkingExpanded = !thinkingExpanded">
-                  <span class="material-symbols-outlined ai-thinking-chevron" :class="{ expanded: thinkingExpanded }">chevron_right</span>
-                  <span class="material-symbols-outlined ai-thinking-icon-sm">psychology</span>
-                  <span>{{ $t('search.thoughts') }}</span>
-                </button>
-                <div v-if="thinkingExpanded" class="ai-thinking-text-collapsed">{{ aiThinkingText }}</div>
-              </div>
-              <div v-if="aiToolCallActive" class="ai-tool-call-indicator">
-                <span class="material-symbols-outlined ai-tool-icon">build</span>
-                <span>{{ $t('search.tool') }}</span>
-                <span class="ai-thinking-dots-inline"><span>.</span><span>.</span><span>.</span></span>
-              </div>
-              <div v-if="aiError" class="ai-error-message">
-                <span class="material-symbols-outlined ai-error-icon">error</span>
-                <span>{{ aiError }}</span>
-              </div>
-              <div v-if="aiResults.length" class="ai-results">
-                <div
-                  v-for="note in aiResults"
-                  :key="note.uid"
-                  class="search-result-item"
-                  @click="selectNote(note)"
-                >
-                  <div class="result-name">{{ note.humanName }}</div>
-                  <div class="result-date">{{ formatDate(note.timestamp) }}</div>
-                </div>
-              </div>
-              <div v-if="aiResponseText || (!aiIsThinking && !aiToolCallActive && !aiError && aiStreaming)" class="ai-response-text">
-                {{ aiResponseText }}<span v-if="aiStreaming" class="ai-cursor">|</span>
-              </div>
+            <div v-if="aiState === 'loading'" class="search-status" role="status" aria-live="polite">
+              <div class="search-spinner" aria-hidden="true"></div>
+              <span>{{ $t('search.askLoading') }}</span>
+              <button type="button" class="ask-action" @click="resetAsk">{{ $t('search.askCancel') }}</button>
             </div>
-            <div v-else-if="!query" class="search-status">
-              <i class="material-symbols-outlined">psychology</i>
-              <span>{{ $t('search.aiHelp') }}</span>
+            <div v-else-if="aiState === 'error'" class="ai-response" role="alert">
+              <div class="ai-error-message">{{ $t(aiErrorKey) }}</div>
+            </div>
+            <div v-else-if="aiResult" class="ai-response" role="status" aria-live="polite">
+              <div class="ask-status-label">
+                <span class="material-symbols-outlined" aria-hidden="true">{{ aiState === 'found' ? 'check_circle' : aiState === 'not_found' ? 'search_off' : 'info' }}</span>
+                {{ $t(aiState === 'found' ? 'search.askFound' : aiState === 'not_found' ? 'search.askNotFound' : 'search.askUncertain') }}
+              </div>
+              <div class="ai-response-text">{{ aiResult.answer }}</div>
+              <div v-if="aiResult.sources.length" class="ask-sources">
+                <div class="ask-source-heading">{{ $t('search.askSources') }}</div>
+                <ul>
+                  <li v-for="source in aiResult.sources" :key="source.title">{{ source.title }}</li>
+                </ul>
+              </div>
+              <p v-if="!aiResult.retrievalComplete" class="ask-coverage">
+                {{ $t('search.askIncomplete') }}
+              </p>
+            </div>
+            <div v-else class="search-status" role="status">
+              <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
+              <span>{{ $t('search.askHelp') }}</span>
             </div>
           </template>
           <template v-else>
@@ -93,6 +77,10 @@
             v-for="note in results"
             :key="note.id"
             class="search-result-item"
+            role="button"
+            tabindex="0"
+            @keydown.enter.prevent="selectNote(note)"
+            @keydown.space.prevent="selectNote(note)"
             @click="selectNote(note)"
           >
             <div class="result-name">{{ note.humanName }}</div>
@@ -107,213 +95,99 @@
 
 <script>
 import { t, formatDate } from '@/i18n';
-import NoteService from "@/services/noteService";
-import ChatRelayService from "@/services/chatRelayService";
-import { getAvailableTools, isToolAvailable } from "@/services/chatToolService";
+import NoteService from '@/services/noteService';
+import NoteAskService, { askErrorKey } from '@/services/noteAskService';
 
 export default {
   name: 'SearchOverlay',
   emits: ['close', 'note-selected'],
   props: {
-    visible: {
-      type: Boolean,
-      default: false
-    },
-    bucketId: {
-      type: String,
-      default: ''
-    }
+    visible: { type: Boolean, default: false },
+    bucketId: { type: String, default: '' }
   },
   data() {
     return {
-      query: '',
-      results: [],
-      loading: false,
-      searched: false,
-      searchError: '',
-      searchRequestId: 0,
-      debounceTimer: null,
-      noteService: new NoteService(),
-      useAiSearch: false,
-      aiStreaming: false,
-      aiResponseText: '',
-      aiThinkingText: '',
-      aiIsThinking: false,
-      thinkingExpanded: false,
-      thinkingActiveExpanded: false,
-      aiToolCallActive: false,
-      aiError: '',
-      aiResults: [],
-      connectionStatus: '',
-      chatRelayService: new ChatRelayService(),
-      availableTools: [],
-      toolsLoaded: false
-    }
+      query: '', results: [], loading: false, searched: false, searchError: '',
+      searchRequestId: 0, debounceTimer: null, noteService: new NoteService(),
+      useAiSearch: false, aiState: 'idle', aiResult: null, aiErrorKey: '',
+      askRequestId: 0, askController: null, noteAskService: new NoteAskService()
+    };
   },
   watch: {
     visible(val) {
-      if (val) {
-        this.$nextTick(() => {
-          this.$refs.searchInput?.focus();
-        });
-        if (!this.toolsLoaded) {
-          this.loadTools();
-        }
-      } else {
-        this.searchRequestId++;
-        this.loading = false;
-        this.query = '';
-        this.results = [];
-        this.searched = false;
-        this.searchError = '';
-        this.aiResponseText = '';
-        this.aiThinkingText = '';
-        this.aiIsThinking = false;
-        this.thinkingExpanded = false;
-        this.thinkingActiveExpanded = false;
-        this.aiToolCallActive = false;
-        this.aiError = '';
-        this.aiResults = [];
-        this.aiStreaming = false;
-        this.connectionStatus = '';
-      }
+      if (val) this.$nextTick(() => this.$refs.searchInput?.focus());
+      else this.resetSearch(true);
+    },
+    bucketId() {
+      this.resetSearch(true);
     }
   },
   methods: {
-    onInput() {
-      if (this.useAiSearch) return;
+    resetAsk() {
+      this.askRequestId++;
+      this.askController?.abort();
+      this.askController = null;
+      this.aiState = 'idle';
+      this.aiResult = null;
+      this.aiErrorKey = '';
+    },
+    resetSearch(clear = false) {
       clearTimeout(this.debounceTimer);
-      this.searchRequestId++;
-      this.loading = false;
-      this.searchError = '';
-      if (!this.query.trim()) {
-        this.results = [];
-        this.searched = false;
-        this.searchError = '';
-        return;
-      }
-      this.debounceTimer = setTimeout(() => {
-        this.search();
-      }, 300);
-    },
-    onEnterKey() {
-      if (this.useAiSearch && this.query.trim()) {
-        this.performAiSearch();
-      }
-    },
-    onAiToggle() {
+      this.debounceTimer = null;
       this.searchRequestId++;
       this.loading = false;
       this.results = [];
       this.searched = false;
-      this.aiResponseText = '';
-      this.aiThinkingText = '';
-      this.aiIsThinking = false;
-      this.thinkingExpanded = false;
-      this.thinkingActiveExpanded = false;
-      this.aiToolCallActive = false;
-      this.aiError = '';
-      this.aiResults = [];
-      this.aiStreaming = false;
+      this.searchError = '';
+      this.resetAsk();
+      if (clear) this.query = '';
     },
-    async loadTools() {
-      try {
-        this.availableTools = await getAvailableTools();
-        this.toolsLoaded = true;
-      } catch {
-        this.availableTools = [];
-      }
+    onInput() {
+      this.resetSearch();
+      if (this.useAiSearch || !this.query.trim()) return;
+      this.debounceTimer = setTimeout(() => this.search(), 300);
+    },
+    onEnterKey(event) {
+      if (!this.useAiSearch || event?.isComposing) return;
+      event?.preventDefault();
+      this.performAiSearch();
+    },
+    onAiToggle() {
+      this.resetSearch();
+      if (!this.useAiSearch && this.query.trim())
+        this.debounceTimer = setTimeout(() => this.search(), 300);
     },
     async performAiSearch() {
-      if (!this.query.trim()) return;
-
-      const tool = 'search';
-      if (!isToolAvailable(tool, this.availableTools)) {
-        this.aiResponseText = 'Error: AI search tool is not available';
+      const question = this.query.trim();
+      const bucketId = this.bucketId;
+      if (!this.visible || !this.useAiSearch || !bucketId || !question || this.aiState === 'loading') return;
+      this.resetAsk();
+      if (question.length > 500) {
+        this.aiState = 'error';
+        this.aiErrorKey = 'search.askInvalid';
         return;
       }
-
-      this.aiStreaming = true;
-      this.aiResponseText = '';
-      this.aiThinkingText = '';
-      this.aiIsThinking = false;
-      this.thinkingExpanded = false;
-      this.thinkingActiveExpanded = false;
-      this.aiToolCallActive = false;
-      this.aiError = '';
-      this.aiResults = [];
-
-      const model = process.env.VUE_APP_CHAT_MODEL || 'lfm2:24b';
-      const prompt = `Search notes for: ${this.query}`;
-
-      await this.chatRelayService.sendMessageAndStream(
-        model,
-        prompt,
-        { tool: 'search', bucketId: this.bucketId },
-        (event, data) => {
-          if (event === 'connection') {
-            try {
-              const parsed = JSON.parse(data);
-              if (parsed.error) {
-                this.connectionStatus = parsed.error;
-              }
-            } catch {
-              if (data) {
-                this.connectionStatus = data;
-              }
-            }
-            return;
-          }
-          if (event === 'ctlmessage') {
-            if (data === 'await tool call') {
-              this.aiIsThinking = false;
-              this.aiToolCallActive = true;
-            } else if (data === 'EMPTY RESP') {
-              this.aiToolCallActive = false;
-              this.aiError = t('search.emptyResponse');
-            }
-            return;
-          }
-          if (event === 'datamessage') {
-            try {
-              const parsed = JSON.parse(data);
-              if (Array.isArray(parsed)) {
-                this.aiToolCallActive = false;
-                this.aiResults = parsed;
-              }
-            } catch {
-              // not valid JSON, ignore
-            }
-            return;
-          }
-          if (event === 'message' || event === 'usermessage-chk' || event === 'usermessage') {
-            const parsed = JSON.parse(data);
-            if (parsed.message && parsed.message.thinking) {
-              this.aiIsThinking = true;
-              this.aiThinkingText += parsed.message.thinking;
-            }
-            if (parsed.message && parsed.message.content) {
-              this.aiIsThinking = false;
-              this.aiToolCallActive = false;
-              this.aiResponseText += parsed.message.content;
-            }
-          }
-        },
-        () => {
-          this.aiIsThinking = false;
-          this.aiToolCallActive = false;
-          this.aiStreaming = false;
-        },
-        (err) => {
-          this.aiResponseText = `Error: ${err.message}`;
-          this.aiIsThinking = false;
-          this.aiToolCallActive = false;
-          this.aiStreaming = false;
-        }
-      );
+      const requestId = this.askRequestId;
+      const controller = new AbortController();
+      this.askController = controller;
+      this.aiState = 'loading';
+      const current = () => requestId === this.askRequestId && !controller.signal.aborted &&
+        this.visible && this.useAiSearch && this.bucketId === bucketId && this.query.trim() === question;
+      try {
+        const result = await this.noteAskService.ask(bucketId, question, controller.signal);
+        if (!current()) return;
+        this.aiResult = result;
+        this.aiState = result.status;
+      } catch (error) {
+        if (!current() || error?.name === 'AbortError') return;
+        this.aiErrorKey = askErrorKey(error);
+        this.aiState = 'error';
+      } finally {
+        if (requestId === this.askRequestId) this.askController = null;
+      }
     },
     async search() {
-      if (!this.query.trim() || !this.bucketId) return;
+      if (!this.query.trim() || !this.bucketId || this.useAiSearch) return;
       const requestId = ++this.searchRequestId;
       this.loading = true;
       this.searchError = '';
@@ -332,24 +206,11 @@ export default {
       }
     },
     clearQuery() {
-      this.searchRequestId++;
-      this.loading = false;
-      this.query = '';
-      this.results = [];
-      this.searched = false;
-      this.searchError = '';
-      this.aiResponseText = '';
-      this.aiThinkingText = '';
-      this.aiIsThinking = false;
-      this.thinkingExpanded = false;
-      this.thinkingActiveExpanded = false;
-      this.aiToolCallActive = false;
-      this.aiError = '';
-      this.aiResults = [];
-      this.aiStreaming = false;
+      this.resetSearch(true);
       this.$refs.searchInput?.focus();
     },
     close() {
+      this.resetSearch(true);
       this.$emit('close');
     },
     selectNote(note) {
@@ -358,10 +219,8 @@ export default {
     },
     formatDate
   },
-  beforeUnmount() {
-    clearTimeout(this.debounceTimer);
-  }
-}
+  beforeUnmount() { this.resetSearch(true); }
+};
 </script>
 
 <style scoped>
@@ -390,17 +249,6 @@ export default {
   overflow: hidden;
   align-self: flex-start;
   position: relative;
-}
-
-.connection-status-label {
-  position: absolute;
-  bottom: 6px;
-  right: 10px;
-  font-size: 11px;
-  color: var(--color-text-secondary, #999);
-  opacity: 0.7;
-  pointer-events: none;
-  z-index: 1;
 }
 
 .search-input-wrapper {
@@ -468,9 +316,6 @@ export default {
   color: #fff;
 }
 
-.ai-toggle input {
-  display: none;
-}
 
 .ai-toggle-label {
   pointer-events: none;
@@ -488,127 +333,55 @@ export default {
   word-break: break-word;
 }
 
-.ai-results {
-  margin-top: 8px;
-}
-
-.ai-cursor {
-  animation: blink 0.8s step-end infinite;
-  color: var(--color-primary, #0a4492);
-}
-
-@keyframes blink {
-  50% { opacity: 0; }
-}
-
-/* Thinking phase - active */
-.ai-thinking-dots-inline span {
-  animation: dot-bounce 1.4s ease-in-out infinite;
-  color: var(--color-primary, #0a4492);
-  font-weight: 700;
-}
-
-.ai-thinking-dots-inline span:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.ai-thinking-dots-inline span:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-/* Tool call indicator */
-.ai-tool-call-indicator {
+.ask-status-label {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 0;
-  color: var(--color-text-secondary, #888);
   font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary, #777);
+  margin-bottom: 10px;
 }
-
-.ai-tool-icon {
-  font-size: 16px;
-  color: var(--color-text-secondary, #888);
-  animation: pulse-think 2s ease-in-out infinite;
-}
-
-/* Error message */
-.ai-error-message {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  margin-bottom: 8px;
-  background: #fef2f2;
-  border-radius: 6px;
-  font-size: 13px;
-  color: #b91c1c;
-}
-
-.ai-error-icon {
-  font-size: 18px;
-  color: #dc2626;
-}
-
-@keyframes dot-bounce {
-  0%, 80%, 100% { opacity: 0.3; }
-  40% { opacity: 1; }
-}
-
-@keyframes pulse-think {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-
-/* Thinking phase - collapsed */
-.ai-thinking-collapsed {
-  margin-bottom: 12px;
-}
-
-.ai-thinking-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  background: none;
-  border: 1px solid var(--color-border, #e0e0e0);
-  border-radius: 6px;
-  padding: 4px 10px;
-  cursor: pointer;
+.ask-status-label .material-symbols-outlined { font-size: 18px; }
+.ask-sources, .ask-coverage {
+  margin-top: 12px;
   font-size: 12px;
-  color: var(--color-text-secondary, #888);
-  transition: background 0.15s, color 0.15s;
+  color: var(--color-text-secondary, #777);
+  overflow-wrap: anywhere;
 }
-
-.ai-thinking-toggle:hover {
-  background: var(--color-background-soft, #f0f0f0);
+.ask-source-heading { font-weight: 600; }
+.ask-sources ul { padding-left: 18px; margin: 4px 0; }
+.ask-coverage { border-top: 1px solid var(--color-border, #ddd); padding-top: 10px; }
+.ask-action {
+  flex-shrink: 0;
+  border: 1px solid var(--color-border, #ddd);
+  border-radius: 6px;
+  background: transparent;
   color: var(--color-text, #333);
+  cursor: pointer;
+  padding: 6px 9px;
+  font-size: 12px;
 }
-
-.ai-thinking-icon-sm {
-  font-size: 16px;
+.ask-submit { background: var(--color-primary, #0a4492); color: #fff; }
+.ask-action:disabled { opacity: .5; cursor: default; }
+.ai-error-message { color: #b91c1c; font-size: 13px; overflow-wrap: anywhere; }
+.search-input { min-width: 0; }
+.ai-toggle input {
+  display: block;
+  width: 1px;
+  height: 1px;
+  position: absolute;
+  opacity: 0;
 }
-
-.ai-thinking-chevron {
-  font-size: 16px;
-  transition: transform 0.2s ease;
+.ai-toggle:focus-within, .ask-action:focus-visible, .search-result-item:focus-visible {
+  outline: 2px solid var(--color-primary, #0a4492);
+  outline-offset: 2px;
 }
-
-.ai-thinking-chevron.expanded {
-  transform: rotate(90deg);
-}
-
-.ai-thinking-text-collapsed {
-  margin-top: 8px;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--color-text-secondary, #999);
-  white-space: pre-wrap;
-  word-break: break-word;
-  border-left: 2px solid var(--color-border, #e0e0e0);
-  padding-left: 12px;
-  max-height: 200px;
-  overflow-y: auto;
-  font-style: italic;
+@media (max-width: 480px) {
+  .search-input-wrapper { padding: 10px; gap: 5px; }
+  .search-overlay-panel { width: 96%; max-height: 80vh; }
+  .search-status { flex-wrap: wrap; }
+  .ask-action { padding: 6px; }
 }
 
 .search-results {

@@ -19,10 +19,11 @@ const module = { exports: {} };
 runInNewContext(code, {
   module,
   exports: module.exports,
-  require: name => name === '@/i18n' ? localization : name === '@/services/chatToolService' ? {} : class {},
+  require: name => name === '@/i18n' ? localization : name === '@/services/noteAskService' ? { __esModule: true, default: class {}, askErrorKey: error => error.status === 403 ? 'search.askForbidden' : 'search.askFailed' } : class {},
   process,
   setTimeout,
-  clearTimeout
+  clearTimeout,
+  AbortController
 });
 const component = module.exports.default;
 const workspaceScript = parse(readFileSync(
@@ -41,13 +42,16 @@ runInNewContext(babel.transformSync(workspaceScript, {
 const workspace = workspaceModule.exports.default;
 
 function state(searchNotes) {
-  return {
+  const view = {
     ...component.data(),
+    visible: true,
     query: 'example',
     bucketId: 'bucket',
     noteService: { searchNotes },
     $refs: {}
   };
+  for (const [name, method] of Object.entries(component.methods)) view[name] = method.bind(view);
+  return view;
 }
 
 test('search failure is visible and a successful retry clears it', async () => {
@@ -118,7 +122,6 @@ test('navbar search closes the mobile drawer and uses the existing palette autof
   component.watch.visible.call({
     $nextTick: callback => callback(),
     $refs: { searchInput: { focus() { focused++; } } },
-    toolsLoaded: true
   }, true);
   assert.equal(focused, 1);
   workspace.methods.closeSearch.call(view);
@@ -126,4 +129,70 @@ test('navbar search closes the mobile drawer and uses the existing palette autof
   workspace.methods.openSearch.call(view);
   assert.equal(view.showSearchOverlay, false);
   assert.equal(drawerClosed, 1);
+});
+
+test('AI asks only explicitly and renders verified response state', async () => {
+  const view = state(async () => []);
+  view.useAiSearch = true;
+  let calls = 0;
+  view.noteAskService = { ask: async (bucket, question, signal) => {
+    calls++;
+    assert.equal(bucket, 'bucket');
+    assert.equal(question, 'example');
+    assert.equal(signal.aborted, false);
+    return { status: 'found', answer: 'Answer', sources: [{ title: 'Source' }], retrievalComplete: false };
+  }};
+  view.onInput();
+  assert.equal(calls, 0);
+  await view.performAiSearch();
+  assert.equal(calls, 1);
+  assert.equal(view.aiState, 'found');
+  assert.equal(view.aiResult.retrievalComplete, false);
+});
+
+for (const action of ['clearQuery', 'onAiToggle', 'onInput', 'close', 'bucketId', 'unmount']) {
+  test('AI cancellation rejects stale result: ' + action, async () => {
+    const view = state(async () => []);
+    view.useAiSearch = true;
+    view.$emit = () => {};
+    let resolve, signal, calls = 0;
+    view.noteAskService = { ask: (_bucket, _question, requestSignal) => {
+      calls++; signal = requestSignal;
+      return new Promise(done => { resolve = done; });
+    }};
+    const pending = view.performAiSearch();
+    await view.performAiSearch();
+    assert.equal(calls, 1);
+    if (action === 'bucketId') {
+      view.bucketId = 'another';
+      component.watch.bucketId.call(view);
+    } else if (action === 'unmount') component.beforeUnmount.call(view);
+    else view[action]();
+    assert.equal(signal.aborted, true);
+    resolve({ status: 'found', answer: 'Stale', sources: [], retrievalComplete: false });
+    await pending;
+    assert.equal(view.aiResult, null);
+    assert.equal(view.aiState, 'idle');
+  });
+}
+
+for (const status of ['not_found', 'uncertain']) {
+  test('AI preserves explicit response status: ' + status, async () => {
+    const view = state(async () => []);
+    view.useAiSearch = true;
+    view.noteAskService = { ask: async () => ({ status, answer: 'Answer', sources: [], retrievalComplete: status === 'not_found' }) };
+    await view.performAiSearch();
+    assert.equal(view.aiState, status);
+  });
+}
+
+test('AI error is localized and clears on editing', async () => {
+  const view = state(async () => []);
+  view.useAiSearch = true;
+  view.noteAskService = { ask: async () => { throw Object.assign(new Error('private'), { status: 403 }); } };
+  await view.performAiSearch();
+  assert.equal(view.aiState, 'error');
+  assert.equal(view.aiErrorKey, 'search.askForbidden');
+  view.onInput();
+  assert.equal(view.aiState, 'idle');
 });
