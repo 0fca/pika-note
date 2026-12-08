@@ -319,6 +319,8 @@ import packageJson from '/package.json';
 import UnauthorizedException from "../exceptions/UnauthorizedException";
 import { resolveNoteType } from '@/services/noteContentService';
 import { createBootStrategy } from '@/services/bootStrategy';
+import { createNoteIndexSync } from '@/services/noteIndexSyncService';
+import { markRaw } from 'vue';
 import { cacheNote, clearAllNoteCache, clearNoteCache, getCachedNote, getNoteSession } from '@/services/noteCacheService';
 import PdfExportDialog from '../editor/PdfExportDialog.vue';
 import { captureEditorPrint } from '@/services/pdfExportService';
@@ -424,6 +426,7 @@ export default {
     this.loggedIn = this.$store.getters.loggedIn;
     const routeId = this.routeNoteId;
     this.noteService = new NoteService();
+    this.noteIndexSync = markRaw(createNoteIndexSync());
     this.$store.commit({type: 'setBucketsLoading', bucketsLoading: true});
     this.noteService.getBuckets()
       .then(bucketsResponse => {
@@ -481,6 +484,7 @@ export default {
     this.scheduleInactivityAutoClose();
   },
   beforeUnmount() {
+    this.noteIndexSync?.stop();
     if (this.bootStrategy) this.bootStrategy.cancelled = true;
     window.removeEventListener('keydown', this.handlePrintShortcut, true);
     window.removeEventListener('keydown', this.handleSearchShortcut, true);
@@ -527,11 +531,14 @@ export default {
       lastPointerActivityAt: 0,
       lastInactivityResetAt: 0,
       bootStrategy: null,
+      noteIndexSync: null,
       pdfExportNote: null,
       openingPdfExport: false
     }
   },
   watch: {
+    bucketId() { this.noteIndexSync?.stop(); },
+    loggedIn(value) { if (!value) this.noteIndexSync?.stop(); },
     editorInstanceKey() { this.pdfExportNote = null; },
     showEditor(value) { if (!value) this.pdfExportNote = null; },
     '$store.getters.drawerOpen'(newVal) {
@@ -666,8 +673,11 @@ export default {
       this.$store.commit({type: 'setLoadingError', loadingError: ''});
       this.$store.commit({type: 'setNotesLoading', notesLoading: true});
       const order = this.$store.getters.order;
-      this.noteService.readData('/notes?order=' + order + "&pageSize=" + pageSize + "&bucketId=" + this.bucketId)
+      const requestedBucket = this.bucketId;
+      this.noteService.readData('/notes?order=' + order + "&pageSize=" + pageSize + "&bucketId=" + requestedBucket)
         .then(data => {
+          if (requestedBucket === this.bucketId && requestedBucket && this.loggedIn)
+            this.noteIndexSync?.start(requestedBucket);
           if (this.$store.getters.loadingError) {
             this.$store.commit({type: 'setLoadingError', loadingError: ''});
           }

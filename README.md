@@ -72,3 +72,7 @@ updating screen preserves the current route and loads a cache-busted entry point
 If the loaded bundle still differs, the app requests Ctrl+F5 or Ctrl+Shift+R instead
 of looping. Browsers do not provide JavaScript with a literal hard-refresh API;
 this flow uses uncached navigation and content-hashed assets instead.
+
+## Automatic NoteAsk index synchronization
+
+The workspace schedules POST /notes/index/sync after a successful authenticated notes-list load. It processes only the current bucket, sequentially, with server-provided cooldown between batches. Changing bucket, logout or workspace unmount cancels the loop and the in-flight request. It pauses while the document is hidden, stops after completion or disabled/excluded responses, and bounds retries on transient failures. The request uses same-origin application credentials (cross-origin cookies included for the configured API) without automatic session refresh or user-activity notification, so maintenance cannot reset the dynamic-tab inactivity timer. The server owns the emergency switch; no new frontend configuration. The administrative indexing UI in Pika Core is deferred.
