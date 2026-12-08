@@ -38,7 +38,7 @@
             <div v-else-if="aiResult" class="ai-response" role="status" aria-live="polite">
               <div class="ask-status-label">
                 <span class="material-symbols-outlined" aria-hidden="true">{{ aiState === 'found' ? 'check_circle' : aiState === 'not_found' ? 'search_off' : 'info' }}</span>
-                {{ $t('search.askStatus.' + aiState) }}
+                {{ $t(aiState === 'found' ? 'search.askFound' : aiState === 'not_found' ? 'search.askNotFound' : 'search.askUncertain') }}
               </div>
               <div class="ai-response-text">{{ aiResult.answer }}</div>
               <div v-if="aiResult.sources.length" class="ask-sources">

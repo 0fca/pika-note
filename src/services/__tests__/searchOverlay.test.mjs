@@ -19,7 +19,7 @@ const module = { exports: {} };
 runInNewContext(code, {
   module,
   exports: module.exports,
-  require: name => name === '@/i18n' ? localization : name === '@/services/chatToolService' ? {} : class {},
+  require: name => name === '@/i18n' ? localization : name === '@/services/noteAskService' ? { __esModule: true, default: class {}, askErrorKey: error => error.status === 403 ? 'search.askForbidden' : 'search.askFailed' } : class {},
   process,
   setTimeout,
   clearTimeout,
@@ -122,7 +122,6 @@ test('navbar search closes the mobile drawer and uses the existing palette autof
   component.watch.visible.call({
     $nextTick: callback => callback(),
     $refs: { searchInput: { focus() { focused++; } } },
-    toolsLoaded: true
   }, true);
   assert.equal(focused, 1);
   workspace.methods.closeSearch.call(view);
@@ -186,3 +185,14 @@ for (const status of ['not_found', 'uncertain']) {
     assert.equal(view.aiState, status);
   });
 }
+
+test('AI error is localized and clears on editing', async () => {
+  const view = state(async () => []);
+  view.useAiSearch = true;
+  view.noteAskService = { ask: async () => { throw Object.assign(new Error('private'), { status: 403 }); } };
+  await view.performAiSearch();
+  assert.equal(view.aiState, 'error');
+  assert.equal(view.aiErrorKey, 'search.askForbidden');
+  view.onInput();
+  assert.equal(view.aiState, 'idle');
+});
