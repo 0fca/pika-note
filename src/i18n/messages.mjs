@@ -116,6 +116,7 @@ const catalog = {
   'editor.noteTitle': ['Note title', 'Tytuł notatki', 'Назва нотатки'],
   'editor.sheetTitle': ['Sheet title', 'Tytuł arkusza', 'Назва таблиці'],
   'editor.readOnlyTitle': ['Sheet title, read only', 'Tytuł arkusza, tylko do odczytu', 'Назва таблиці, лише для читання'],
+  'editor.indexingEnabled': ['Include in AI note search', 'Uwzględniaj w wyszukiwaniu AI', 'Включати до пошуку нотаток ШІ'],
   'editor.openAttachments': ['Open attachments', 'Otwórz załączniki', 'Відкрити вкладення'],
   'editor.autoSaveOn': ['Auto-save: ON', 'Automatyczny zapis: WŁ.', 'Автозбереження: УВІМК.'],
   'editor.autoSaveOff': ['Auto-save: OFF', 'Automatyczny zapis: WYŁ.', 'Автозбереження: ВИМК.'],
