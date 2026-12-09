@@ -146,7 +146,6 @@
               :name="note.humanName"
               :date="note.timestamp"
               :has-attachments="Array.isArray(note.attachments) && note.attachments.length > 0"
-              :has-attachments="Array.isArray(note.attachments) && note.attachments.length > 0"
               @click="loadNoteIntoEditorAndCloseNav(note)"
               @note-deleted="handleNoteDeleted"
             />
@@ -222,6 +221,7 @@
               :id="note.id"
               :name="note.humanName"
               :date="note.timestamp"
+              :has-attachments="Array.isArray(note.attachments) && note.attachments.length > 0"
               @click="loadNoteIntoEditor(note)"
               @note-deleted="handleNoteDeleted"
             />
