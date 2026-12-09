@@ -55,7 +55,7 @@
               <span class="material-symbols-outlined fab-icon">refresh</span>
             </button>
           </li>
-          <li v-if="id">
+          <li>
             <button id="attachment-fab-action" @click.stop="$emit('open-attachments')" class="btn-floating floating-btn-orange toolbar-icon" :title="$t('editor.openAttachments')">
               <span class="material-symbols-outlined fab-icon">link</span>
             </button>
