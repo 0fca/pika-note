@@ -1,5 +1,5 @@
 <template>
-  <div class="fullscreen-container" :style="{ '--status-bar-height': `${statusBarHeight}px` }">
+  <div class="fullscreen-container" :style="{ '--status-bar-height': `${statusBarHeight}px`, '--app-viewport-height': `${viewportHeight}px` }">
     <div class="navbar-fixed">
       <nav class="z-depth-0">
         <div class="nav-wrapper whitesmoke">
@@ -7,19 +7,19 @@
             <div class="nav-left">
               <!-- Desktop: logo -->
               <router-link to="/" class="nav-brand hide-on-med-and-down">
-                <img src="./assets/pikacloud_note.svg" height="40px" alt="Pika Note" />
+                <img src="./assets/pikacloud_note.svg" width="1010" height="250" loading="eager" decoding="async" fetchpriority="high" alt="Pika Note" />
               </router-link>
               <!-- Mobile: hamburger -->
-              <button id="hamburger" class="nav-hamburger hide-on-large-only" @click.prevent.stop="toggleDrawer">
+              <button id="hamburger" class="nav-hamburger hide-on-large-only" :aria-label="$t('app.openMenu')" @click.prevent.stop="toggleDrawer">
                 <span class="material-symbols-outlined">menu</span>
               </button>
             </div>
-            <div class="nav-center">
+            <div id="navbar-search" class="nav-center">
             </div>
             <div class="nav-right">
               <ul class="nav-actions hide-on-med-and-down">
                 <li>
-                  <router-link to="/About" class="navlink">
+                  <router-link to="/About" class="navlink" :aria-label="$t('app.about')">
                     <span class="material-symbols-outlined">info</span>
                   </router-link>
                 </li>
@@ -28,7 +28,7 @@
                     id="app-drop-link"
                     class="navlink"
                     href="#"
-                    title="Pika Cloud Apps"
+                    :title="$t('app.apps')"
                     @click.prevent.stop="$refs.appMenuDropdown?.toggleMenu()"
                   >
                     <span class="material-symbols-outlined">apps</span>
@@ -37,14 +37,14 @@
                 </li>
                 <li v-if="this.$store.getters.loggedIn === false">
                   <form method="post" action="https://noteapi.lukas-bownik.net/Security/LocalLogin">
-                    <button id="login" class="btn-flat navlink" style="height: inherit; border: none; background: none; cursor: pointer;">
+                    <button id="login" class="btn-flat navlink" :aria-label="$t('app.logIn')" style="height: inherit; border: none; background: none; cursor: pointer;">
                       <span class="material-symbols-outlined">exit_to_app</span>
                     </button>
                   </form>
                 </li>
                 <li v-if="this.$store.getters.loggedIn === true">
                   <form method="post" action="https://api-core.lukas-bownik.net/Identity/Gateway/Logout" @submit="clearNoteCache">
-                    <button id="login" class="btn-flat navlink" style="height: inherit; border: none; background: none; cursor: pointer;">
+                    <button id="login" class="btn-flat navlink" :aria-label="$t('app.logOut')" style="height: inherit; border: none; background: none; cursor: pointer;">
                       <span class="material-symbols-outlined rotate">exit_to_app</span>
                     </button>
                   </form>
@@ -66,69 +66,20 @@
       <router-view></router-view>
     </div>
 
-    <footer ref="statusBar" class="stats-footer" v-if="statsFooterVisible">
-      <div class="stats-grid">
-        <!-- Top Left: Last Update -->
-        <div class="stats-item">
-          <small v-if="$store.getters.isSaving === false">
-            <strong>Last saved:</strong> {{ formatDate($store.getters.lastSavedAt) ?? "Never saved"}}
-          </small>
-          <small v-if="$store.getters.isSaving === true">
-            <span class="material-symbols-outlined animate-rotation" style="font-size: 16px; vertical-align: middle;">
-              autorenew
-            </span>
-            <span>Saving...</span>
-          </small>
-        </div>
-        
-        <!-- Top Right: Character Counter -->
-        <div class="stats-item">
-          <small><strong>Characters:</strong> {{ $store.getters.count }}</small>
-        </div>
-
-        <div class="stats-item">
-          <button
-            type="button"
-            class="stats-attachments"
-            :disabled="!$store.getters.id"
-            :aria-expanded="$store.getters.attachmentBladeOpen"
-            aria-controls="note-attachments"
-            @click="openAttachments"
-          >
-            <span class="material-symbols-outlined" aria-hidden="true">attach_file</span>
-            <span>{{ $store.getters.attachmentCount }} {{ $store.getters.attachmentCount === 1 ? 'attachment' : 'attachments' }}</span>
-          </button>
-        </div>
-        
-        <!-- Bottom Left: Auto-save Status -->
-        <div class="stats-item">
-          <small v-if="$store.getters.autoSaveEnabled">
-            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">
-              check
-            </span>
-            <span>Auto-save enabled</span>
-          </small>
-          <small v-if="!$store.getters.autoSaveEnabled">
-            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">
-              block
-            </span>
-            <span>Auto-save disabled</span>
-          </small>
-        </div>
-        
-        <!-- Bottom Right: Current Bucket -->
-        <div class="stats-item">
-          <small v-if="$store.getters.bucketName">
-            <span class="material-symbols-outlined" style="font-size: 16px; vertical-align: middle;">folder</span>
-            <span>{{ $store.getters.bucketName }}</span>
-          </small>
-          <small v-else>
-            <span style="opacity: 0.6;">No bucket selected</span>
-          </small>
-        </div>
-      </div>
-    </footer>
+    <StatusBar
+      v-if="statsFooterVisible"
+      ref="statusBar"
+      :narrow="narrowLayout"
+      @open-attachments="openAttachments"
+    />
     <ToastContainer />
+    <AppUpdatePrompt
+      :update="availableUpdate"
+      :unsaved="$store.state.editorHasUnsavedChanges"
+      :saving="$store.getters.isSaving"
+      @later="updateService.defer()"
+      @update="applyAppUpdate"
+    />
     <LoadingOverlay
       :visible="overlayVisible"
       :needs-login="showLoginPrompt"
@@ -147,6 +98,9 @@ import LoadingOverlay from './components/workspace/LoadingOverlay.vue';
 import FeatureDiscovery from './components/molecules/FeatureDiscovery.vue';
 import ToastContainer from './components/molecules/ToastContainer.vue';
 import { clearAllNoteCache, clearStaleNoteCache } from '@/services/noteCacheService';
+import AppUpdatePrompt from './components/workspace/AppUpdatePrompt.vue';
+import { createAppUpdateService } from '@/services/appUpdateService';
+import StatusBar from './components/workspace/StatusBar.vue';
 
 export default {
   name: 'App',
@@ -154,7 +108,9 @@ export default {
     AppMenuDropdown,
     LoadingOverlay,
     FeatureDiscovery,
-    ToastContainer
+    ToastContainer,
+    AppUpdatePrompt,
+    StatusBar
   },
   computed: {
     statsFooterVisible() {
@@ -184,7 +140,7 @@ export default {
     },
     overlayMessage() {
       if (this.overlayLoading) {
-        return 'Loading your workspace...';
+        return this.$t('app.loading');
       }
       return '';
     },
@@ -200,7 +156,9 @@ export default {
       return [
         this.$route.path,
         this.$store.getters.id,
-        this.$store.getters.editorTabs.length
+        this.$store.getters.editorTabs.length,
+        this.statsFooterVisible,
+        this.narrowLayout
       ].join('|');
     },
     showFeatureDiscovery() {
@@ -213,17 +171,17 @@ export default {
         {
           id: 'login_discovery',
           targetSelector: this.isTouchScreen ? '#hamburger' : '#login',
-          title: 'Federated Identity',
+          title: this.$t('discovery.loginTitle'),
           description: this.isTouchScreen 
-            ? 'Pika Note is federated with Pika Core with single identity. Tap here to open the drawer menu and then LOG IN to proceed to the login page.'
-            : 'Pika Note is federated with Pika Core with single identity. Click this button to proceed to the login page.',
+            ? this.$t('discovery.loginMobile')
+            : this.$t('discovery.loginDesktop'),
           position: 'bottom'
         },
         {
           id: 'editor_discovery',
           targetSelector: '#create_floating_btn',
-          title: 'Editor Tools',
-          description: 'Use this floating action button to save your notes, toggle auto-save, and clear content. Click to expand the menu.',
+          title: this.$t('discovery.editorTitle'),
+          description: this.$t('discovery.editorDescription'),
           position: 'left'
         }
       ];
@@ -232,8 +190,15 @@ export default {
         discoveries.push({
           id: 'attachments_discovery',
           targetSelector: '#create_floating_btn',
-          title: 'PikaCore Attachments',
-          description: 'Open this floating action menu and select the link action to browse files from PikaCore and attach them to your note, or upload a new file.',
+          title: this.$t('discovery.attachmentsTitle'),
+          description: this.$t('discovery.attachmentsDescription'),
+          position: 'left'
+        });
+        discoveries.push({
+          id: 'pdf_export_discovery',
+          targetSelector: '#create_floating_btn',
+          title: this.$t('discovery.pdfTitle'),
+          description: this.$t('discovery.pdfDescription'),
           position: 'left'
         });
       }
@@ -242,8 +207,8 @@ export default {
         discoveries.push({
           id: 'tabs_discovery',
           targetSelector: '#editor-tabs-discovery',
-          title: 'Pinned tabs',
-          description: 'Pika Note allows you to easily open a note using a single tab, but if you need more opened at the same time - double click the tab header to pin the tab.',
+          title: this.$t('discovery.tabsTitle'),
+          description: this.$t('discovery.tabsDescription'),
           position: 'bottom'
         });
       }
@@ -252,9 +217,20 @@ export default {
         discoveries.push({
           id: 'note_type_discovery',
           targetSelector: '#new-note-type-discovery',
-          title: 'Note type',
-          description: 'Pika Note allows you to handle simple numeric data (without formulas for now), just choose a note of a type during creation and then enter your text or numeric data, that\'s it!',
+          title: this.$t('discovery.noteTypeTitle'),
+          description: this.$t('discovery.noteTypeDescription'),
           position: 'bottom'
+        });
+      }
+
+      if (this.narrowLayout && this.statsFooterVisible &&
+          (this.$route.path === '/' || this.$route.path.startsWith('/editor'))) {
+        discoveries.push({
+          id: 'status_bar_discovery',
+          targetSelector: '#status-bar-toggle',
+          title: this.$t('discovery.statusTitle'),
+          description: this.$t('discovery.statusDescription'),
+          position: 'top'
         });
       }
 
@@ -262,6 +238,10 @@ export default {
     }
   },
   methods: {
+    applyAppUpdate() {
+      if (this.$store.state.editorHasUnsavedChanges || this.$store.getters.isSaving) return;
+      this.updateService.update();
+    },
     async openAttachments() {
       this.$store.commit({ type: 'setAttachmentBladeOpen', open: true });
       if (!['index', 'editor', 'new-editor'].includes(this.$route.name)) {
@@ -272,7 +252,7 @@ export default {
     },
     observeStatusBar() {
       this.statusBarObserver?.disconnect();
-      const footer = this.$refs.statusBar;
+      const footer = this.$refs.statusBar?.$el;
       this.statusBarHeight = footer?.getBoundingClientRect().height || 0;
       if (!footer || typeof ResizeObserver === 'undefined') return;
       this.statusBarObserver = new ResizeObserver(() => {
@@ -283,18 +263,10 @@ export default {
     toggleDrawer() {
       this.$store.commit({type: 'setDrawerOpen', drawerOpen: !this.$store.getters.drawerOpen});
     },
-    formatDate(date){
-      const locale = navigator.language.split("-")[0];
-
-      if(date !== null && date !== undefined){
-        const d = Date.parse(date);
-        const ye = new Intl.DateTimeFormat(locale, { year: 'numeric' }).format(d)
-        const mo = new Intl.DateTimeFormat(locale, { month: 'short' }).format(d)
-        const da = new Intl.DateTimeFormat(locale, { day: '2-digit' }).format(d)
-        const h = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: 'numeric'}).format(d);
-        return `${da} ${mo} ${ye} ${h}`;
-      }
-      return null;
+    updateViewport() {
+      this.viewportHeight = window.visualViewport?.height || window.innerHeight;
+      this.narrowLayout = window.matchMedia('(max-width: 992px)').matches;
+      this.$nextTick(() => this.observeStatusBar());
     },
 
     onDiscoveryComplete() {
@@ -305,9 +277,13 @@ export default {
     },
     checkForUnseenDiscoveries() {
       // Check if any discoveries haven't been seen
-      this.hasUnseenDiscoveries = this.featureDiscoveries.some(
-        d => !localStorage.getItem(d.id)
-      );
+      this.hasUnseenDiscoveries = this.featureDiscoveries.some(d => {
+        try {
+          return !localStorage.getItem(d.id);
+        } catch {
+          return false;
+        }
+      });
     },
     clearNoteCache() {
       clearAllNoteCache();
@@ -316,7 +292,11 @@ export default {
   data(){
     return {
       statusBarHeight: 0,
+      availableUpdate: null,
+      updateService: null,
       statusBarObserver: null,
+      viewportHeight: window.visualViewport?.height || window.innerHeight,
+      narrowLayout: window.matchMedia('(max-width: 992px)').matches,
       isTouchScreen: MobileDetectService.isTouchScreen(),
       name: this.$store.getters.name,
       loginUrl: process.env.VUE_APP_LOGIN_URL || 'https://core.lukas-bownik.net/login',
@@ -344,6 +324,14 @@ export default {
     }
   },
   mounted: async function() {
+    window.addEventListener('resize', this.updateViewport);
+    window.visualViewport?.addEventListener('resize', this.updateViewport);
+    await this.$router.isReady();
+    this.updateService = createAppUpdateService({
+      currentBuildId: process.env.VUE_APP_BUILD_ID,
+      onUpdate: update => { this.availableUpdate = update; }
+    });
+    if (process.env.NODE_ENV === 'production') this.updateService.start();
     this.observeStatusBar();
     clearStaleNoteCache();
     // Check for unseen discoveries on mount
@@ -363,6 +351,9 @@ export default {
     }
   },
   beforeUnmount() {
+    window.removeEventListener('resize', this.updateViewport);
+    window.visualViewport?.removeEventListener('resize', this.updateViewport);
+    this.updateService?.stop();
     this.statusBarObserver?.disconnect();
   }
 }
@@ -399,7 +390,9 @@ nav .material-symbols-outlined {
 
 /* Nav flexbox layout */
 .nav-flex {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 480px) minmax(0, 1fr);
+  gap: 24px;
   align-items: center;
   height: 64px;
   padding: 0 16px;
@@ -415,6 +408,11 @@ nav .material-symbols-outlined {
 .nav-brand {
   display: flex;
   align-items: center;
+}
+
+.nav-brand img {
+  width: auto;
+  height: 40px;
 }
 
 .nav-hamburger {
@@ -441,12 +439,11 @@ nav .material-symbols-outlined {
 }
 
 .nav-center {
-  flex: 1;
   min-width: 0;
-  text-align: center;
 }
 
 .nav-right {
+  justify-self: end;
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -500,6 +497,16 @@ nav .material-symbols-outlined {
 }
 
 @media (max-width: 992px) {
+  .nav-flex {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 0 12px;
+  }
+
+  .nav-right {
+    display: none;
+  }
+
   .hide-on-med-and-down {
     display: none !important;
   }

@@ -27,19 +27,19 @@
               class="btn-action discovery-btn dismiss-btn" 
               @click="handleDismiss"
             >
-              Dismiss All
+              {{ $t('discovery.dismissAll') }}
             </button>
             <button 
               class="btn-action discovery-btn next-btn" 
               @click="handleNext"
             >
-              {{ isLastDiscovery ? 'Got it!' : 'Next' }}
+              {{ $t(isLastDiscovery ? 'discovery.gotIt' : 'discovery.next') }}
             </button>
           </div>
           
-          <div class="popup-progress" v-if="discoveryQueue.length > 1">
+          <div class="popup-progress" v-if="discoveryTotal > 1">
             <span class="progress-text">
-              {{ currentIndex + 1 }} of {{ discoveryQueue.length }}
+              {{ $t('discovery.progress', { current: completedIds.length + 1, total: discoveryTotal }) }}
             </span>
           </div>
         </div>
@@ -66,7 +66,7 @@ export default {
   },
   data() {
     return {
-      currentIndex: 0,
+      completedIds: [],
       targetRect: null,
       windowWidth: window.innerWidth,
       windowHeight: window.innerHeight,
@@ -78,13 +78,23 @@ export default {
   computed: {
     discoveryQueue() {
       // Filter discoveries that haven't been shown yet
-      return this.discoveries.filter(d => !localStorage.getItem(d.id));
+      return this.discoveries.filter(d => {
+        if (this.completedIds.includes(d.id)) return false;
+        try {
+          return !localStorage.getItem(d.id);
+        } catch {
+          return false;
+        }
+      });
     },
     currentDiscovery() {
-      return this.discoveryQueue[this.currentIndex] || null;
+      return this.discoveryQueue[0] || null;
+    },
+    discoveryTotal() {
+      return this.completedIds.length + this.discoveryQueue.length;
     },
     isLastDiscovery() {
-      return this.currentIndex === this.discoveryQueue.length - 1;
+      return this.discoveryQueue.length === 1;
     },
     spotlightStyle() {
       if (!this.targetRect) return {};
@@ -223,27 +233,26 @@ export default {
       });
     },
     handleNext() {
-      if (this.currentDiscovery) {
-        // Mark current discovery as seen
-        localStorage.setItem(this.currentDiscovery.id, '1');
-      }
-      
-      if (this.isLastDiscovery) {
-        // Close the discovery
-        this.$emit('complete');
-      } else {
-        // Move to next discovery
-        this.targetRect = null;
-        this.currentIndex++;
-        this.$nextTick(() => {
-          this.updateTargetRect();
-        });
+      if (!this.currentDiscovery) return;
+      const { id } = this.currentDiscovery;
+      const last = this.isLastDiscovery;
+      this.markSeen(id);
+      this.completedIds.push(id);
+      this.targetRect = null;
+      if (last) this.$emit('complete');
+      else this.$nextTick(() => this.updateTargetRect());
+    },
+    markSeen(id) {
+      try {
+        localStorage.setItem(id, '1');
+      } catch {
+        // Keep the current queue usable even if storage becomes unavailable.
       }
     },
     handleDismiss() {
       // Mark all discoveries as seen
       this.discoveries.forEach(discovery => {
-        localStorage.setItem(discovery.id, '1');
+        this.markSeen(discovery.id);
       });
       
       this.$emit('dismiss');
@@ -294,8 +303,8 @@ export default {
   },
   watch: {
     currentDiscovery() {
+      this.targetRect = null;
       if (this.currentDiscovery) {
-        this.targetRect = null;
         this.updateTargetRect();
         this.updateAfterFontsLoad();
       }

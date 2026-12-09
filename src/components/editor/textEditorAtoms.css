@@ -1,0 +1,110 @@
+.pika-text-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.pika-text-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px;
+  background: transparent;
+  color: var(--color-text);
+  border: 0;
+  box-shadow: none;
+  border-radius: var(--radius-md, 6px);
+  cursor: pointer;
+}
+
+.pika-text-actions button:hover,
+.pika-text-actions button:focus {
+  background: transparent;
+}
+
+.pika-text-actions button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.pika-text-actions button:focus-visible,
+#editor [data-pika-control] input:focus-visible {
+  outline: 2px solid var(--color-primary, #ff9800);
+  outline-offset: 2px;
+}
+
+.pika-text-action-help {
+  flex-basis: 100%;
+  font-size: .8rem;
+  color: var(--color-text-muted);
+}
+
+#editor [data-pika-checkbox],
+#editor [data-pika-item] {
+  overflow-wrap: anywhere;
+}
+
+#editor [data-pika-checkbox],
+#editor [data-pika-label] {
+  font: inherit;
+}
+
+#editor [data-pika-control] {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-end: 4px;
+  user-select: none;
+}
+
+#editor [data-pika-label] {
+  min-width: 1ch;
+}
+
+#editor [data-pika-mask] {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  white-space: normal;
+}
+
+#editor ul[data-pika-checklist] {
+  list-style: none !important;
+  padding-inline-start: 0 !important;
+}
+
+#editor ul[data-pika-checklist] > li[data-pika-item] {
+  list-style-type: none !important;
+  padding-inline-start: 0;
+}
+
+#editor li[data-pika-item]::marker {
+  content: '' !important;
+}
+
+.medium-editor-toolbar {
+  max-width: calc(100vw - 16px);
+}
+
+.medium-editor-toolbar .medium-editor-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 16px);
+}
+
+.medium-editor-toolbar li button.pika-atom-action {
+  min-height: 44px;
+  width: auto;
+  font: inherit;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+}
+
+.medium-editor-toolbar li button.pika-atom-action:hover,
+.medium-editor-toolbar li button.pika-atom-action:focus {
+  background: transparent !important;
+}

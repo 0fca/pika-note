@@ -9,10 +9,10 @@
       @dblclick="pinTab(tab.id)"
     >
       <span class="tab-title" :class="{ 'tab-title-italic': !tab.pinned }">{{ tab.title || 'Untitled' }}</span>
-      <button v-if="tab.pinned" class="tab-reload" @click.stop="reloadTab(tab.id)" title="Reload from server">
+      <button v-if="tab.pinned" class="tab-reload" @click.stop="reloadTab(tab.id)" :title="$t('common.reload')">
         <span class="material-symbols-outlined tab-close-icon">refresh</span>
       </button>
-      <button class="tab-close" @click.stop="closeTab(tab.id)" title="Close tab">
+      <button class="tab-close" @click.stop="closeTab(tab.id)" :title="$t('tabs.close')">
         <span class="material-symbols-outlined tab-close-icon">close</span>
       </button>
     </div>

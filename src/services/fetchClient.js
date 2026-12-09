@@ -18,6 +18,21 @@ function notifyUserActivity(source) {
   }))
 }
 
+function abortIfNeeded(signal) {
+  if (signal?.aborted) throw new DOMException('Request cancelled', 'AbortError')
+}
+
+function waitWithSignal(promise, signal) {
+  if (!signal) return promise
+  abortIfNeeded(signal)
+  return new Promise((resolve, reject) => {
+    const abort = () => { cleanup(); reject(new DOMException('Request cancelled', 'AbortError')) }
+    const cleanup = () => signal.removeEventListener('abort', abort)
+    signal.addEventListener('abort', abort, { once: true })
+    promise.then(value => { cleanup(); resolve(value) }, error => { cleanup(); reject(error) })
+  })
+}
+
 function waitForRetry(attempt) {
   const delayMs = BASE_RETRY_DELAY_MS * Math.pow(2, attempt - 1)
   return new Promise(resolve => setTimeout(resolve, delayMs))
@@ -64,8 +79,10 @@ export async function authFetch(input, init) {
 
   for (let attempt = 1; attempt <= MAX_REQUEST_ATTEMPTS; attempt++) {
     try {
+      abortIfNeeded(requestInit.signal)
       notifyUserActivity('request')
       const response = await fetch(input, requestInit)
+      abortIfNeeded(requestInit.signal)
       const canRetry = attempt < MAX_REQUEST_ATTEMPTS
 
       if (response.ok) {
@@ -73,15 +90,16 @@ export async function authFetch(input, init) {
       }
 
       if (refreshableStatuses.has(response.status) && canRetry) {
-        const refreshed = await tryRefreshToken()
+        const refreshed = await waitWithSignal(tryRefreshToken(), requestInit.signal)
+        abortIfNeeded(requestInit.signal)
         if (refreshed) {
           if (!retryOnUnauthorized) return response
-          await waitForRetry(attempt)
+          await waitWithSignal(waitForRetry(attempt), requestInit.signal)
           continue
         }
         return response
       } else if (canRetryRequest && (retryOnAnyFailure || retryableStatuses.has(response.status)) && canRetry) {
-        await waitForRetry(attempt)
+        await waitWithSignal(waitForRetry(attempt), requestInit.signal)
       }
 
       return response
@@ -89,7 +107,7 @@ export async function authFetch(input, init) {
       if (error.name === 'AbortError' || !canRetryRequest || attempt === MAX_REQUEST_ATTEMPTS) {
         throw error
       }
-      await waitForRetry(attempt)
+      await waitWithSignal(waitForRetry(attempt), requestInit.signal)
     }
   }
 }

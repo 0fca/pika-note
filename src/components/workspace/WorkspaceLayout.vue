@@ -1,5 +1,24 @@
 <template>
   <div>
+    <Teleport to="#navbar-search">
+      <div v-if="$store.getters.loggedIn" class="navbar-search">
+        <span class="material-symbols-outlined" aria-hidden="true">search</span>
+        <input
+          type="search"
+          readonly
+          :placeholder="$t('workspace.search')"
+          :aria-label="$t('workspace.search')"
+          aria-haspopup="dialog"
+          aria-controls="note-search-palette"
+          :aria-expanded="showSearchOverlay"
+          aria-keyshortcuts="Control+k Meta+k"
+          @focus="openSearch"
+          @click="openSearch"
+          @keydown.enter.prevent="openSearch"
+        />
+        <kbd aria-hidden="true">Ctrl+K</kbd>
+      </div>
+    </Teleport>
     <!-- Edge Swipe Zone - mobile only, active when drawer is closed -->
     <div 
       v-if="!isDrawerOpen"
@@ -32,12 +51,12 @@
         <div class="drawer-auth-section">
           <form v-if="!this.$store.getters.loggedIn" method="post" action="https://noteapi.lukas-bownik.net/Security/LocalLogin">
             <button class="btn-action drawer-auth-btn" type="submit">
-              LOG IN
+              {{ $t('app.logIn') }}
             </button>
           </form>
           <form v-else method="post" action="https://api-core.lukas-bownik.net/Identity/Gateway/Logout" @submit="clearNoteCache">
             <button class="btn-action drawer-auth-btn" type="submit">
-              LOG OUT
+              {{ $t('app.logOut') }}
             </button>
           </form>
         </div>
@@ -45,7 +64,7 @@
         <!-- Applications Section (collapsible) -->
         <div class="drawer-apps-section">
           <button class="drawer-section-toggle" @click="toggleAppsMenu">
-            <span class="drawer-section-title">Applications</span>
+            <span class="drawer-section-title">{{ $t('workspace.applications') }}</span>
             <span class="material-symbols-outlined drawer-chevron" :class="{ 'drawer-chevron-open': appsMenuOpen }">expand_more</span>
           </button>
           <transition name="collapse">
@@ -82,7 +101,7 @@
         <!-- Bucket Select -->
         <div class="drawer-bucket-select" v-if="this.$store.getters.loggedIn">
           <Select 
-            dropdownText="Choose bucket" 
+            :dropdownText="$t('workspace.chooseBucket')"
             :entries="buckets" 
             @change="onBucketSelectChange" 
             v-if="this.$store.getters.loggedIn === true"
@@ -91,22 +110,20 @@
         
         <!-- Notes Controls -->
         <div class="drawer-notes-controls" v-if="this.$store.getters.loggedIn">
+          <span v-if="overallCount !== null" class="notes-count">{{ $t('workspace.notesCount', { count: overallCount }) }}</span>
           <OrderSwitch @order-change="reloadOnOrderChange"/>
-          <button class="btn-action search-btn" @click="openSearch">
-            <span class="material-symbols-outlined">search</span>
-          </button>
         </div>
         
         <!-- Notes List with Infinite Scroll -->
         <div class="drawer-notes-container" @scroll="handleScroll" ref="mobileNotesContainer">
           <Preloader 
-            message="Loading notes..." 
+            :message="$t('workspace.loadingNotes')"
             v-if="!loaded && this.$store.getters.loggedIn && !this.$store.getters.notesLoading"
           />
           <Error v-if="error"/>
           <Info 
             v-if="bucketId === '' && this.$store.getters.loggedIn === true" 
-            message="Choose a bucket above"
+            :message="$t('workspace.chooseBucketAbove')"
           />
           
           <!-- Create New Note Card -->
@@ -117,7 +134,7 @@
           >
             <div class="card-content">
               <span class="material-symbols-outlined create-icon">add_circle</span>
-              <span class="create-text">Create New Note</span>
+              <span class="create-text">{{ $t('empty.create') }}</span>
             </div>
           </div>
           
@@ -135,7 +152,7 @@
           
           <Info 
             v-if="notes.length == 0 && loaded && !error && loggedIn && this.bucketId !== ''" 
-            message="Click above to create your first note"
+            :message="$t('workspace.firstNote')"
           />
           
           <InfiniteScrollLoader v-if="showInfiniteLoader" />
@@ -148,8 +165,8 @@
       <div v-if="showBucketPrompt && this.$store.getters.loggedIn" class="bucket-prompt-toast">
         <div class="bucket-prompt-content">
           <span class="material-symbols-outlined">folder_open</span>
-          <span>Open the menu and select a bucket</span>
-          <button @click="dismissBucketPrompt" class="dismiss-btn">
+          <span>{{ $t('workspace.bucketPrompt') }}</span>
+          <button @click="dismissBucketPrompt" class="dismiss-btn" :aria-label="$t('workspace.dismissBucketPrompt')">
             <span class="material-symbols-outlined">close</span>
           </button>
         </div>
@@ -162,29 +179,27 @@
         <div class="sidebar-header">
           <div class="bucket-select-wrapper">
             <Select 
-              dropdownText="Choose bucket" 
+              :dropdownText="$t('workspace.chooseBucket')"
               :entries="buckets" 
               @change="onBucketSelectChange" 
               v-if="this.$store.getters.loggedIn === true"
             />
           </div>
           <div class="list-controls">
+            <span v-if="overallCount !== null" class="notes-count">{{ $t('workspace.notesCount', { count: overallCount }) }}</span>
             <OrderSwitch @order-change="reloadOnOrderChange"/>
-            <button class="btn-action search-btn" @click="openSearch">
-              <span class="material-symbols-outlined">search</span>
-            </button>
           </div>
         </div>
 
         <div class="notes-list-container" @scroll="handleScroll" ref="notesContainer">
           <Preloader 
-            message="Loading notes..." 
+            :message="$t('workspace.loadingNotes')"
             v-if="!loaded && this.$store.getters.loggedIn && !this.$store.getters.notesLoading"
           />
           <Error v-if="error"/>
           <Info 
             v-if="bucketId === '' && this.$store.getters.loggedIn === true" 
-            message="Choose a bucket above to view notes"
+            :message="$t('workspace.chooseBucketToView')"
           />
           
           <div 
@@ -194,7 +209,7 @@
           >
             <div class="card-content">
               <span class="material-symbols-outlined create-icon">add_circle</span>
-              <span class="create-text">Create New Note</span>
+              <span class="create-text">{{ $t('empty.create') }}</span>
             </div>
           </div>
           
@@ -212,7 +227,7 @@
           
           <Info 
             v-if="notes.length == 0 && loaded && !error && loggedIn && this.bucketId !== ''" 
-            message="Click above to create your first note"
+            :message="$t('workspace.firstNote')"
           />
           
           <InfiniteScrollLoader v-if="showInfiniteLoader" />
@@ -235,6 +250,8 @@
         />
         <EmptyEditorState 
           v-if="showEmptyEditorState"
+          :has-bucket="bucketId !== ''"
+          @create-note="onEmptyStateCreate"
         />
         <Editor 
           v-if="showEditor && activeEditorType !== 'sheet'"
@@ -242,6 +259,7 @@
           ref="editor"
           @note-saved="onNoteSaved"
           @open-attachments="attachmentBladeOpen = true"
+          @open-pdf-export="openPdfExport"
         />
         <SheetEditor
           v-else-if="showEditor"
@@ -249,6 +267,7 @@
           ref="sheetEditor"
           @note-saved="onNoteSaved"
           @open-attachments="attachmentBladeOpen = true"
+          @open-pdf-export="openPdfExport"
         />
       </main>
       <AttachmentBlade
@@ -265,11 +284,13 @@
       @close="closeSearch"
       @note-selected="onSearchNoteSelected"
     />
+    <PdfExportDialog v-if="pdfExportNote" :note="pdfExportNote" :blocked="pdfExportBlocked"
+      @close="pdfExportNote = null" @attached="refreshExportAttachments" />
 
     <ConfirmDialog
       :visible="showDeleteConfirm"
-      message="Are you sure you want to delete this note?"
-      confirmText="Delete"
+      :message="$t('workspace.deleteConfirm')"
+      :confirmText="$t('workspace.delete')"
       @confirm="confirmDeleteNote"
       @cancel="cancelDeleteNote"
     />
@@ -298,7 +319,9 @@ import packageJson from '/package.json';
 import UnauthorizedException from "../exceptions/UnauthorizedException";
 import { resolveNoteType } from '@/services/noteContentService';
 import { createBootStrategy } from '@/services/bootStrategy';
-import { clearAllNoteCache, clearNoteCache, getCachedNote } from '@/services/noteCacheService';
+import { cacheNote, clearAllNoteCache, clearNoteCache, getCachedNote, getNoteSession } from '@/services/noteCacheService';
+import PdfExportDialog from '../editor/PdfExportDialog.vue';
+import { captureEditorPrint } from '@/services/pdfExportService';
 
 const pageSize = 15;
 const NEW_NOTE_TAB_ID = '__new_note__';
@@ -323,9 +346,17 @@ export default {
     OrderSwitch,
     SearchOverlay,
     InfiniteScrollLoader,
-    AttachmentBlade
+    AttachmentBlade,
+    PdfExportDialog
   },
   computed: {
+    pdfExportBlocked() {
+      const editor = this.$refs.sheetEditor || this.$refs.editor;
+      return !editor || editor.isLoadingNote || !this.showEditor || !this.$store.getters.id || this.$store.state.editorHasUnsavedChanges ||
+        this.$store.getters.isSaving || this.$store.getters.errorLoadingNote ||
+        this.$store.getters.authLoading || this.$store.getters.bucketsLoading ||
+        Boolean(this.$store.getters.loadingError);
+    },
     attachmentBladeOpen: {
       get() {
         return this.$store.getters.attachmentBladeOpen;
@@ -387,6 +418,8 @@ export default {
     }
   },
   mounted: function () {
+    window.addEventListener('keydown', this.handlePrintShortcut, true);
+    window.addEventListener('keydown', this.handleSearchShortcut, true);
     window.addEventListener(USER_ACTIVITY_EVENT_NAME, this.onExternalActivity);
     this.loggedIn = this.$store.getters.loggedIn;
     const routeId = this.routeNoteId;
@@ -433,7 +466,7 @@ export default {
           this.$store.commit({type: 'updateLoggedInState', loggedIn: false});
           this.$store.commit({type: 'setLoadingError', loadingError: ''});
         } else if (wasLoggedIn) {
-          this.$store.commit({type: 'setLoadingError', loadingError: 'Unable to load buckets.'});
+          this.$store.commit({type: 'setLoadingError', loadingError: this.$t('workspace.loadBucketsError')});
         }
       })
       .finally(() => {
@@ -448,6 +481,9 @@ export default {
     this.scheduleInactivityAutoClose();
   },
   beforeUnmount() {
+    if (this.bootStrategy) this.bootStrategy.cancelled = true;
+    window.removeEventListener('keydown', this.handlePrintShortcut, true);
+    window.removeEventListener('keydown', this.handleSearchShortcut, true);
     window.removeEventListener(USER_ACTIVITY_EVENT_NAME, this.onExternalActivity);
     this.clearInactivityAutoClose();
     // Clear infinite loader timer
@@ -460,7 +496,7 @@ export default {
       notes: [],
       buckets: [],
       orderString: "ASC",
-      overallCount: localStorage.overallCount,
+      overallCount: null,
       loaded: false,
       error: false,
       actuallyLoaded: 0,
@@ -490,10 +526,14 @@ export default {
       inactivityTimeoutId: null,
       lastPointerActivityAt: 0,
       lastInactivityResetAt: 0,
-      bootStrategy: null
+      bootStrategy: null,
+      pdfExportNote: null,
+      openingPdfExport: false
     }
   },
   watch: {
+    editorInstanceKey() { this.pdfExportNote = null; },
+    showEditor(value) { if (!value) this.pdfExportNote = null; },
     '$store.getters.drawerOpen'(newVal) {
       if (newVal && !this.isDrawerOpen) {
         this.openDrawer();
@@ -506,6 +546,41 @@ export default {
     }
   },
   methods: {
+    handleSearchShortcut(event) {
+      if (!this.$store.getters.loggedIn || event.defaultPrevented || event.isComposing
+          || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey
+          || event.key?.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) this.openSearch();
+    },
+    handlePrintShortcut(event) {
+      captureEditorPrint(event, this.showEditor && !this.showSearchOverlay, this.openPdfExport);
+    },
+    async openPdfExport() {
+      if (this.pdfExportNote || this.openingPdfExport || !this.showEditor) return;
+      this.openingPdfExport = true;
+      const key = this.editorInstanceKey;
+      try {
+        const editor = this.$refs.sheetEditor || this.$refs.editor;
+        if (!editor || editor.isLoadingNote || editor.isUnmounted) return;
+        await editor.preparePdfExport?.();
+        await this.$nextTick();
+        if (key !== this.editorInstanceKey || !this.showEditor) return;
+        if (this.pdfExportBlocked || editor.hasUnsavedChanges) {
+          toastService.warning(this.$t('pdf.saveFirst'));
+          return;
+        }
+        this.pdfExportNote = { id: this.$store.getters.id, title: this.$store.getters.name };
+      } finally {
+        this.openingPdfExport = false;
+      }
+    },
+    refreshExportAttachments() {
+      // Reopening the blade reloads its server-authoritative list.
+      this.attachmentBladeOpen = false;
+      this.$nextTick(() => { this.attachmentBladeOpen = true; });
+    },
     clearInactivityAutoClose() {
       if (this.inactivityTimeoutId !== null) {
         clearTimeout(this.inactivityTimeoutId);
@@ -571,6 +646,10 @@ export default {
         return;
       }
 
+      if (this.$store.state.editorHasUnsavedChanges || this.$store.getters.isSaving) {
+        this.scheduleInactivityAutoClose();
+        return;
+      }
       this.$store.commit({type: 'closeTab', id: expectedTabId});
 
       if (this.$store.getters.activeTabId) {
@@ -579,10 +658,11 @@ export default {
         this.onTabsEmpty();
       }
 
-      toastService.show('Tab closed due to inactivity');
+      toastService.show(this.$t('workspace.inactivityClosed'));
       this.scheduleInactivityAutoClose();
     },
     loadNotes() {
+      this.overallCount = null;
       this.$store.commit({type: 'setLoadingError', loadingError: ''});
       this.$store.commit({type: 'setNotesLoading', notesLoading: true});
       const order = this.$store.getters.order;
@@ -603,7 +683,7 @@ export default {
           } else {
             this.error = this.bucketId !== "" && wasLoggedIn === true;
             if (wasLoggedIn) {
-              this.$store.commit({type: 'setLoadingError', loadingError: 'There was a problem loading your notes.'});
+              this.$store.commit({type: 'setLoadingError', loadingError: this.$t('workspace.loadNotesError')});
             }
           }
           this.loaded = true;
@@ -681,6 +761,7 @@ export default {
     },
     onDataReceived: function (data) {
       this.notes = data.payload;
+      this.overallCount = Number.isSafeInteger(data.totalCount) && data.totalCount >= 0 ? data.totalCount : null;
       this.loaded = true;
       this.actuallyLoaded = this.notes.length;
     },
@@ -712,12 +793,15 @@ export default {
         for(let i in bucketsPayload.payload){
           this.buckets.push({
             id: bucketsPayload.payload[i].bucketId,
-            text: bucketsPayload.payload[i].bucketName
+            text: bucketsPayload.payload[i].bucketName,
+            encrypted: typeof bucketsPayload.payload[i].encrypted === 'boolean' ? bucketsPayload.payload[i].encrypted : null
           });
         }
+        this.$store.commit({ type: 'setBucketEncryption', buckets: this.buckets });
       }
     },
     onBucketSelectChange: function(e){
+      if (this.bootStrategy) this.bootStrategy.cancelled = true;
       const select = e.target;
       const bucketName = select.options[select.selectedIndex].text;
       const bucketUuid = select.value;
@@ -741,6 +825,7 @@ export default {
       this.loadNotes();
     },
     loadNoteIntoEditor(note) {
+      if (this.bootStrategy) this.bootStrategy.cancelled = true;
       // Reset inactivity counter on user interaction
       this.$store.commit('resetInactivityCounter');
       
@@ -756,6 +841,15 @@ export default {
         }
       }
       
+      const existing = this.$store.getters.editorTabs.find(tab => tab.id === note.id);
+      if (existing?.pinned) {
+        if (this.$store.getters.activeTabId !== note.id) {
+          this.$store.commit({ type: 'setActiveTab', id: note.id });
+          this.onTabSelected(note.id);
+        }
+        return;
+      }
+      this.$store.commit({type: 'clearPrefetchedNote'});
       this.$store.commit({type: 'updateId', id: note.id});
       this.$store.commit({type: 'updateNoteType', noteType: resolveNoteType(note)});
       this.$store.commit({type: 'updateName', name: note.humanName});
@@ -786,24 +880,44 @@ export default {
       if (pinnedNoteIds.length === 0) {
         return;
       }
+      const session = getNoteSession(activeNoteId);
+      const bucketId = this.bucketId;
 
       Promise.allSettled(
-        pinnedNoteIds.map(noteId => this.noteService.getNote(noteId)
-          .then(note => ({
-            id: noteId,
-            title: note.humanName
-          })))
+        pinnedNoteIds.map(noteId => {
+          const cached = getCachedNote(noteId);
+          const reusable = cached && this.buckets.some(bucket => bucket.id === cached.bucketId && bucket.encrypted === false);
+          return (reusable ? Promise.resolve(cached) : this.noteService.getNote(noteId))
+            .then(note => ({ id: noteId, title: note.humanName, bucketId: note.bucketId, note }));
+        })
       ).then(results => {
+        if (!this.loggedIn || this.bucketId !== bucketId || getNoteSession(activeNoteId) !== session) return;
         const restoredTabs = results
           .filter(result => result.status === 'fulfilled')
-          .map(result => result.value);
+          .map(result => result.value)
+          .filter(tab => this.$store.getters.persistedPinnedNoteTabIds.includes(tab.id) &&
+            !this.$store.getters.editorTabs.some(existing => existing.id === tab.id));
 
         if (restoredTabs.length > 0) {
-          this.$store.commit({ type: 'restorePinnedTabs', tabs: restoredTabs });
+          this.$store.commit({ type: 'restorePinnedTabs', tabs: restoredTabs.map(({ id, title, bucketId }) => ({ id, title, bucketId })) });
+          restoredTabs.forEach(tab => cacheNote({ ...tab.note, id: tab.id }));
         }
       });
     },
+    onEmptyStateCreate() {
+      if (!this.bucketId) {
+        toastService.show(this.$t('empty.chooseBucket'));
+        if (window.matchMedia('(max-width: 992px)').matches) {
+          this.openDrawer();
+        } else {
+          this.$nextTick(() => this.$el.querySelector('.notes-sidebar .bucket-select-wrapper button, .notes-sidebar .bucket-select-wrapper select, .notes-sidebar .bucket-select-wrapper a')?.focus());
+        }
+        return;
+      }
+      this.createNewNoteAndCloseNav();
+    },
     createNewNote() {
+      if (this.bootStrategy) this.bootStrategy.cancelled = true;
       this.$store.commit('resetInactivityCounter');
       this.$store.commit({type: 'updateId', id: ''});
       this.$store.commit({type: 'updateNoteType', noteType: this.$store.getters.draftNoteType});
@@ -812,7 +926,7 @@ export default {
       this.$store.commit({type: 'updateLastSavedAt', lastSavedAt: null});
       this.$store.commit({type: 'setCharactersCount', count: 0});
       if (!this.isTouchScreen) {
-        this.$store.commit({type: 'addOrReplaceTab', id: NEW_NOTE_TAB_ID, title: 'Untitled', pinned: false});
+        this.$store.commit({type: 'addOrReplaceTab', id: NEW_NOTE_TAB_ID, title: this.$t('workspace.untitled'), pinned: false});
       }
       if (this.$route.path !== '/editor') {
         this.$router.push('/editor');
@@ -984,14 +1098,14 @@ export default {
       this.noteService.removeNote(noteId)
         .then(response => {
           if (response.ok) {
-            toastService.success('Note deleted successfully');
+            toastService.success(this.$t('workspace.deleted'));
           } else {
-            toastService.error('Failed to delete note');
+            toastService.error(this.$t('workspace.deleteFailed'));
             this.loadNotes();
           }
         })
         .catch(() => {
-          toastService.error('Error deleting note');
+          toastService.error(this.$t('workspace.deleteError'));
           this.loadNotes();
         });
     },
@@ -1024,9 +1138,19 @@ export default {
       }
 
       const tab = this.$store.getters.editorTabs.find(editorTab => editorTab.id === tabId);
-      const cachedNote = tab?.pinned ? getCachedNote(tabId) : null;
+      const candidate = tab?.pinned ? getCachedNote(tabId) : null;
+      const cachedNote = candidate && this.buckets.some(bucket => bucket.id === candidate.bucketId)
+        ? candidate : null;
       this.$store.commit({type: 'clearPrefetchedNote'});
       if (cachedNote) {
+        if (cachedNote.bucketId !== this.bucketId) {
+          const bucket = this.buckets.find(item => item.id === cachedNote.bucketId);
+          this.$store.commit({ type: 'updateCurrentBucket', bucketName: bucket.text, bucketUuid: bucket.id });
+          this.notes = [];
+          this.currentPage = 0;
+          this.hasMoreNotes = true;
+          this.loadNotes();
+        }
         this.$store.commit({type: 'setPrefetchedNote', note: cachedNote});
       }
 
@@ -1059,6 +1183,7 @@ export default {
         return;
       }
 
+      this.$store.commit({ type: 'setActiveTab', id: tabId });
       this.onTabSelected(tabId);
     },
     onTabsEmpty() {
@@ -1076,6 +1201,8 @@ export default {
       clearAllNoteCache();
     },
     openSearch() {
+      if (!this.$store.getters.loggedIn) return;
+      this.closeDrawer();
       this.showSearchOverlay = true;
     },
     closeSearch() {
@@ -1120,7 +1247,7 @@ export default {
 
 .workspace-layout {
   display: flex;
-  height: calc(100vh - 64px);
+  height: calc(var(--app-viewport-height, 100dvh) - 64px - var(--status-bar-height, 0px));
   width: 100%;
   overflow: hidden;
 }
@@ -1156,6 +1283,7 @@ export default {
 
 .list-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-sm);
   justify-content: space-between;
   align-items: center;
@@ -1165,7 +1293,6 @@ export default {
   flex: 1;
   overflow-y: auto;
   padding: var(--spacing-sm);
-  padding-bottom: 80px;
 }
 
 /* ==========================================================================
@@ -1183,7 +1310,7 @@ export default {
 @media (max-width: 992px) {
   .editor-main {
     width: 100%;
-    height: calc(100vh - 64px);
+    min-height: 0;
   }
 }
 
@@ -1341,9 +1468,17 @@ export default {
 /* Notes Controls in Drawer */
 .drawer-notes-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-sm);
   align-items: center;
   padding: var(--spacing-sm) var(--spacing-md);
+}
+
+.notes-count {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
 }
 
 /* Notes List in Drawer */
@@ -1358,13 +1493,75 @@ export default {
    Shared Styles (sidebar + drawer)
    ========================================================================== */
 
-.search-btn {
-  min-width: auto;
+.navbar-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 40px;
+  color: var(--color-nav-text);
 }
 
-.search-btn:hover {
-  background: whitesmoke !important;
-  color: var(--color-primary) !important;
+.navbar-search input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 88px 0 40px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  line-height: normal;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.navbar-search input::placeholder {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.navbar-search input:hover,
+.navbar-search input:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.navbar-search input:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.navbar-search .material-symbols-outlined,
+.navbar-search kbd {
+  position: absolute;
+  pointer-events: none;
+  line-height: normal;
+}
+
+.navbar-search .material-symbols-outlined {
+  left: 12px;
+  font-size: 20px;
+}
+
+.navbar-search kbd {
+  right: 12px;
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+@media (max-width: 992px) {
+  .navbar-search input {
+    padding-right: 12px;
+  }
+
+  .navbar-search kbd {
+    display: none;
+  }
 }
 
 /* Create New Note Card */

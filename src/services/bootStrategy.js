@@ -1,4 +1,5 @@
 import { resolveNoteType } from '@/services/noteContentService';
+import { getCachedNote } from '@/services/noteCacheService';
 
 /**
  * URLBasedBootStrategy – used when the app is loaded with a note id in the URL (e.g. /editor/:id).
@@ -18,8 +19,11 @@ export class URLBasedBootStrategy {
   }
 
   execute({ loadNotes, scrollToNote, restorePinnedTabs }) {
-    return this.noteService.getNote(this.noteId)
+    const cached = this.store.getters.persistedPinnedNoteTabIds?.includes(this.noteId) ? getCachedNote(this.noteId) : null;
+    const reusable = cached && this.buckets.some(bucket => bucket.id === cached.bucketId && bucket.encrypted === false);
+    return (reusable ? Promise.resolve(cached) : this.noteService.getNote(this.noteId))
       .then(note => {
+        if (this.cancelled) return;
         this.store.commit({ type: 'setPrefetchedNote', note: { ...note, id: note.id || this.noteId } });
 
         if (note.bucketId && note.bucketId !== this.store.getters.bucketUuid) {
@@ -51,6 +55,7 @@ export class URLBasedBootStrategy {
         }
       })
       .catch(() => {
+        if (this.cancelled) return;
         this.store.commit({ type: 'clearPrefetchedNote' });
         this.store.commit({ type: 'updateId', id: this.noteId });
         this.store.commit({ type: 'updateNoteType', noteType: 'note' });

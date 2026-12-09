@@ -1,4 +1,5 @@
 import {createApp} from 'vue'
+import { i18n, initializeLocale } from './i18n'
 import {createRouter,createWebHistory} from 'vue-router'
 import App from './App'
 import About from './components/About'
@@ -6,7 +7,7 @@ import WorkspaceLayout from "@/components/workspace/WorkspaceLayout"
 import Callback from "@/components/Callback"
 import { createStore } from 'vuex'
 import VueExcelEditor from 'vue3-excel-editor'
-import { cacheNote, clearAllNoteCache, clearNoteCache } from '@/services/noteCacheService'
+import { cacheNote, getNoteSession, openNoteSession, closeNoteSession, setNoteCacheMetadata, reconcileNoteCacheAtStartup } from '@/services/noteCacheService'
 
 const NEW_NOTE_TAB_ID = '__new_note__';
 const PINNED_NOTE_TAB_IDS_STORAGE_KEY = 'pinnedNoteTabIds';
@@ -63,6 +64,34 @@ function logInactivityDebug(message, payload = {}) {
   }
 }
 
+function noteMetadata(state, note = {}) {
+  const bucketId = note.bucketId || state.noteMetadata[note.id]?.bucketId || state.bucketUuid;
+  return { bucketId, encrypted: state.bucketEncryption[bucketId] ?? null };
+}
+
+function registerNote(state, note) {
+  if (!note?.id || note.id === NEW_NOTE_TAB_ID) return {};
+  const details = noteMetadata(state, note);
+  state.noteMetadata[note.id] = details;
+  setNoteCacheMetadata(note.id, details);
+  return details;
+}
+
+function closeNote(state, noteId) {
+  closeNoteSession(noteId, state.noteMetadata[noteId]);
+  delete state.noteMetadata[noteId];
+  if (state.prefetchedNote?.id === noteId) state.prefetchedNote = null;
+  if (state.id === noteId) {
+    state.content = '';
+    state.rawText = '';
+    state.name = '';
+    state.count = 0;
+    state.lastSavedAt = null;
+    state.editorHasUnsavedChanges = false;
+    state.isSaving = false;
+  }
+}
+
 const routes = [
   { path: '/', name: 'index', component: WorkspaceLayout },
   { path: '/editor', name: 'new-editor', component: WorkspaceLayout },
@@ -74,7 +103,10 @@ const routes = [
 const history =  createWebHistory()
 const router = createRouter({routes: routes, history: history});
 
+reconcileNoteCacheAtStartup();
 const app = createApp(App);
+initializeLocale();
+app.use(i18n);
 app.use(router)
 app.use(VueExcelEditor)
 const initialBucketState = loadInitialBucketState();
@@ -100,6 +132,7 @@ const store = createStore({
       bucketUuid: initialBucketState.bucketUuid,
       lastSavedAt: null,
       isSaving: false,
+      editorHasUnsavedChanges: false,
       errorLoadingNote: false,
       updateLock: false,
       autoSaveJobId: 0,
@@ -110,6 +143,8 @@ const store = createStore({
       loadingError: '',
       drawerOpen: false,
       prefetchedNote: null,
+      bucketEncryption: {},
+      noteMetadata: {},
       // Inactivity counter: counts consecutive successful status checks
       inactivityCounter: 0,
       inactivityThreshold: 100,
@@ -121,6 +156,9 @@ const store = createStore({
     }
   },
   mutations: {
+    setEditorHasUnsavedChanges(state, value) {
+      state.editorHasUnsavedChanges = value;
+    },
     setAttachmentCount(state, payload) {
       if (payload.noteId !== state.id) return;
       state.attachmentNoteId = payload.noteId;
@@ -158,9 +196,22 @@ const store = createStore({
     },
     updateName(state, payload){
       state.name = payload.name;
+      if (state.id && getNoteSession(state.id)) cacheNote({ id: state.id, humanName: state.name });
     },
     updateId(state, payload){
+      // Touch devices also have a logical editor session, even without the tab bar.
+      if (state.id && state.id !== payload.id && !state.editorTabs.some(tab => tab.id === state.id)) {
+        closeNote(state, state.id);
+      }
+      if (state.id !== payload.id) {
+        state.content = '';
+        state.rawText = '';
+        state.count = 0;
+        state.editorHasUnsavedChanges = false;
+        state.isSaving = false;
+      }
       state.id = payload.id; 
+      if (payload.id) openNoteSession(payload.id, registerNote(state, { id: payload.id }));
     },
     updateNoteType(state, payload){
       state.noteType = payload.noteType;
@@ -192,6 +243,7 @@ const store = createStore({
     },
     updateLastSavedAt(state, payload){
       state.lastSavedAt = payload.lastSavedAt;
+      if (state.id && getNoteSession(state.id)) cacheNote({ id: state.id, timestamp: state.lastSavedAt });
     },
     updateIsSaving(state, payload){
       state.isSaving = payload.isSaving;
@@ -225,6 +277,20 @@ const store = createStore({
     },
     setPrefetchedNote(state, payload){
       state.prefetchedNote = payload.note ?? null;
+      if (payload.note) registerNote(state, payload.note);
+    },
+    setBucketEncryption(state, payload) {
+      state.bucketEncryption = Object.fromEntries(payload.buckets.map(bucket => [bucket.id, bucket.encrypted]));
+      Object.entries(state.noteMetadata).forEach(([id, details]) => {
+        const next = registerNote(state, { id, ...details });
+        const tab = state.editorTabs.find(tab => tab.id === id);
+        if (tab) Object.assign(tab, next);
+      });
+    },
+    setNoteMetadata(state, payload) {
+      const details = registerNote(state, payload.note);
+      const tab = state.editorTabs.find(tab => tab.id === payload.note.id);
+      if (tab) Object.assign(tab, details);
     },
     clearPrefetchedNote(state){
       state.prefetchedNote = null;
@@ -247,6 +313,8 @@ const store = createStore({
           tabCount: state.editorTabs.length,
           noteId: state.id
         });
+        new Set([...state.editorTabs.map(tab => tab.id), state.id].filter(Boolean))
+          .forEach(id => closeNote(state, id));
         // Unload current note
         state.id = '';
         state.noteType = 'note';
@@ -258,7 +326,6 @@ const store = createStore({
         state.updateLock = false;
         state.inactivityCounter = 0;
         state.lastTimeoutClearedAt = Date.now();
-        clearAllNoteCache();
         // Close all tabs
         state.editorTabs = [];
         state.activeTabId = null;
@@ -274,12 +341,14 @@ const store = createStore({
     },
     // Tab mutations
     addOrReplaceTab(state, payload){
+      const details = registerNote(state, payload);
+      openNoteSession(payload.id, details);
       // payload: { id, title, pinned }
       const shouldPin = payload.pinned === true || state.persistedPinnedNoteTabIds.includes(payload.id);
       const existingIndex = state.editorTabs.findIndex(t => t.id === payload.id);
       if(existingIndex !== -1){
         state.editorTabs[existingIndex] = {
-          ...state.editorTabs[existingIndex],
+          ...state.editorTabs[existingIndex], ...details,
           title: payload.title ?? state.editorTabs[existingIndex].title,
           pinned: state.editorTabs[existingIndex].pinned || shouldPin
         };
@@ -289,11 +358,12 @@ const store = createStore({
       // Find unpinned, saved tab to replace
       const unpinnedIndex = state.editorTabs.findIndex(t => !t.pinned && t.id !== NEW_NOTE_TAB_ID && t.id === state.activeTabId);
       if(unpinnedIndex !== -1){
+        closeNote(state, state.editorTabs[unpinnedIndex].id);
         // Replace the active unpinned tab
-        state.editorTabs.splice(unpinnedIndex, 1, { id: payload.id, title: payload.title, pinned: shouldPin });
+        state.editorTabs.splice(unpinnedIndex, 1, { id: payload.id, title: payload.title, pinned: shouldPin, ...details });
       } else {
         // Add new tab (pinned and unsaved notes stay open)
-        state.editorTabs.push({ id: payload.id, title: payload.title, pinned: shouldPin });
+        state.editorTabs.push({ id: payload.id, title: payload.title, pinned: shouldPin, ...details });
       }
       if (shouldPin) {
         state.persistedPinnedNoteTabIds = sanitizePinnedNoteTabIds([...state.persistedPinnedNoteTabIds, payload.id]);
@@ -315,11 +385,13 @@ const store = createStore({
       }
     },
     finalizeNewNoteTab(state, payload){
+      const details = registerNote(state, payload);
+      openNoteSession(payload.id, details);
       const newNoteIndex = state.editorTabs.findIndex(tab => tab.id === NEW_NOTE_TAB_ID);
       if (newNoteIndex !== -1) {
         const previousTab = state.editorTabs[newNoteIndex];
         state.editorTabs.splice(newNoteIndex, 1, {
-          ...previousTab,
+          ...previousTab, ...details,
           id: payload.id,
           title: payload.title ?? previousTab.title,
           pinned: false
@@ -353,11 +425,13 @@ const store = createStore({
         if (!isPersistablePinnedTabId(tab?.id)) {
           return;
         }
+        const details = registerNote(state, tab);
+        openNoteSession(tab.id, details);
 
         const existingIndex = state.editorTabs.findIndex(existingTab => existingTab.id === tab.id);
         if (existingIndex !== -1) {
           state.editorTabs[existingIndex] = {
-            ...state.editorTabs[existingIndex],
+            ...state.editorTabs[existingIndex], ...details,
             title: tab.title ?? state.editorTabs[existingIndex].title,
             pinned: true
           };
@@ -365,6 +439,7 @@ const store = createStore({
           state.editorTabs.push({
             id: tab.id,
             title: tab.title,
+            ...details,
             pinned: true
           });
         }
@@ -376,7 +451,7 @@ const store = createStore({
       persistPinnedNoteTabIds(state.persistedPinnedNoteTabIds);
     },
     closeTab(state, payload){
-      clearNoteCache(payload.id);
+      closeNote(state, payload.id);
       const index = state.editorTabs.findIndex(t => t.id === payload.id);
       if(index !== -1){
         state.editorTabs.splice(index, 1);
@@ -409,7 +484,9 @@ const store = createStore({
       }
     },
     clearAllTabs(state){
-      clearAllNoteCache();
+      new Set([...state.editorTabs.map(tab => tab.id), state.id].filter(Boolean))
+        .forEach(id => closeNote(state, id));
+      state.prefetchedNote = null;
       state.editorTabs = [];
       state.activeTabId = null;
       state.persistedPinnedNoteTabIds = [];

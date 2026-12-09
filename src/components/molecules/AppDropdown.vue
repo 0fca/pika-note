@@ -8,7 +8,7 @@
       @click.stop
     >
       <div class="app-menu-header">
-        <img :src="pikaAppsLogo" alt="Pika Apps" />
+        <img :src="pikaAppsLogo" width="170" height="60" loading="eager" decoding="async" fetchpriority="low" alt="Pika Apps" />
       </div>
       <div class="app-menu-items">
         <a
