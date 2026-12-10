@@ -20,6 +20,7 @@
       <div class="card-content grey-text text-darken-1">
         <div class="note-title-container">
           <strong class="card-title flow-text note-title">{{ name }}</strong>
+          <span v-if="hasAttachments" class="material-symbols-outlined note-attachment-icon" :title="$t('attachments.title')" :aria-label="$t('attachments.title')" role="img">attach_file</span>
           <!-- Desktop delete icon -->
           <span class="material-symbols-outlined delete-icon-desktop" @click.stop="handleDelete">delete</span>
         </div>
@@ -49,7 +50,8 @@ export default {
     'id',
     'name',
     'date',
-    'content'
+    'content',
+    'hasAttachments'
   ],
   data() {
     return {
@@ -194,6 +196,11 @@ export default {
   flex: 1;
 }
 
+.note-attachment-icon {
+  color: var(--color-text-secondary, #999);
+  font-size: 19px;
+  flex-shrink: 0;
+}
 .delete-icon-desktop {
   background: transparent;
   color: #999;

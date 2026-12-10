@@ -37,7 +37,7 @@ export default class NoteService {
         return rawJson.payload;
     }
 
-    async saveNote(id, name, content, rawContent, noteType = 'note') {
+    async saveNote(id, name, content, rawContent, noteType = 'note', indexingEnabled = true) {
         const url = `${this.baseUrl}/notes/${id}`;
         return await authFetch(url, {
             method: 'PUT',
@@ -48,13 +48,14 @@ export default class NoteService {
             body: JSON.stringify({
                 "name": name,
                 "content": content,
-                "type": noteType
+                "type": noteType,
+                "indexingEnabled": indexingEnabled
             }),
             credentials: 'include'
         });
     }
 
-    async addNote(bucketId, name, content, rawContent, noteType = 'note') {
+    async addNote(bucketId, name, content, rawContent, noteType = 'note', indexingEnabled = true) {
         const url = `${this.baseUrl}/notes?bucketId=${bucketId}`;
         return await authFetch(url, {
             method: 'POST',
@@ -65,7 +66,8 @@ export default class NoteService {
             body: JSON.stringify({
                 "name": name,
                 "content": content,
-                "type": noteType
+                "type": noteType,
+                "indexingEnabled": indexingEnabled
             }),
             credentials: 'include'
         });

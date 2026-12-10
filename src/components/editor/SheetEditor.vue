@@ -32,6 +32,10 @@
       </div>
     </div>
 
+    <label class="note-index-option">
+      <input type="checkbox" v-model="indexingEnabled" :disabled="isLoadingNote || $store.getters.isSaving" @change="onIndexingPreferenceChange" />
+      <span>{{ $t('editor.indexingEnabled') }}</span>
+    </label>
     <div class="row">
       <div class="fixed-action-btn" ref="fab">
         <a id="create_floating_btn" :aria-label="$t('editor.tools')" class="btn-floating btn-large floating-btn-orange toolbar-icon" @click.stop="fabOpen = !fabOpen">
@@ -50,7 +54,7 @@
           </li>
           <li>
             <button id="attachment-fab-action" @click.stop="$emit('open-attachments')" class="btn-floating floating-btn-orange toolbar-icon" :title="$t('editor.openAttachments')">
-              <span class="material-symbols-outlined fab-icon">link</span>
+              <span class="material-symbols-outlined fab-icon">attach_file</span>
             </button>
           </li>
           <li>
@@ -285,6 +289,7 @@ export default {
         this.loadRequestId += 1;
         this.isLoadingNote = false;
         this.resetSheetDraft();
+        this.indexingEnabled = true;
         return;
       }
 
@@ -308,6 +313,7 @@ export default {
     return {
       noteService: null,
       noteTitle: '',
+      indexingEnabled: true,
       autoSaveDebounceTimer: null,
       autoSaveEnabled: localStorage.getItem('autoSaveEnabled') !== 'false',
       hasUnsavedChanges: false,
@@ -406,6 +412,11 @@ export default {
     this.$store.commit({ type: 'updateIntervalId', autoSaveJobId: 0 });
   },
   methods: {
+    onIndexingPreferenceChange() {
+      if (this.isLoadingNote) return;
+      this.hasUnsavedChanges = true;
+      this.triggerDebouncedAutoSave();
+    },
     async preparePdfExport() {
       this.maskedCellAdapter?.close();
       const grid = this.$refs.sheetEditor;
@@ -454,6 +465,7 @@ export default {
       }
       this.isProgrammaticTitleUpdate = true;
       this.noteTitle = note.humanName;
+      this.indexingEnabled = note.indexingEnabled !== false;
       this.isProgrammaticTitleUpdate = false;
       this.hasUnsavedChanges = false;
       if (cacheResponse) {
@@ -933,8 +945,8 @@ export default {
 
       this.$store.commit({ type: 'updateIsSaving', isSaving: true });
       const request = this.$store.getters.id
-        ? this.noteService.saveNote(this.id, titleValue, content, rawContent, this.noteType)
-        : this.noteService.addNote(this.bucketId, titleValue, content, rawContent, this.noteType);
+        ? this.noteService.saveNote(this.id, titleValue, content, rawContent, this.noteType, this.indexingEnabled)
+        : this.noteService.addNote(this.bucketId, titleValue, content, rawContent, this.noteType, this.indexingEnabled);
 
       request.then(async response => {
         if (!canApply()) return;
@@ -2047,6 +2059,16 @@ export default {
   z-index: 10;
   pointer-events: auto;
 }
+.note-index-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-secondary, #999);
+  font-size: 12px;
+  margin: 0 0 8px;
+  cursor: pointer;
+}
+.note-index-option input { position: static; opacity: 1; pointer-events: auto; }
 </style>
 
 <style>
