@@ -584,6 +584,11 @@ export function createTextEditorAtomAdapter({
     action,
     actionStatus,
     rememberSelection,
+    restoreSelection,
+    formatHistory(forward) {
+      const event = { preventDefault() {}, stopImmediatePropagation() {} };
+      if (!history(event, forward)) document.execCommand(forward ? 'redo' : 'undo', false, null);
+    },
     replaceContent,
     refresh: queueRefresh,
     serialize: () => serializeEditorContent(root),
