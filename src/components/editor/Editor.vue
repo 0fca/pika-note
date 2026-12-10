@@ -92,20 +92,30 @@
         </ul>
       </div>
     </div>
-    <div v-if="noteType !== 'sheet'" class="pika-text-actions" role="toolbar" :aria-label="$t('editor.fields')">
-      <button
-        v-for="action in textAtomActions"
-        :key="action.name"
-        type="button"
-        :disabled="!atomStatuses[action.name]?.enabled"
-        :aria-label="action.label"
-        :title="atomStatuses[action.name]?.reason || action.label"
-        @pointerdown="preserveAtomSelection"
-        @click="atomAdapter?.action(action.name)"
-      >
-        <span class="material-symbols-outlined" aria-hidden="true">{{ action.icon }}</span>
-      </button>
-      <span class="pika-text-action-help">{{ $t('editor.fieldHelp') }}</span>
+    <div v-if="noteType !== 'sheet'" class="pika-format-ribbon" role="toolbar" :aria-label="$t('editor.fields')" @pointerdown="onRibbonPointerDown">
+      <div class="pika-ribbon-group" v-for="group in formattingGroups" :key="group.name">
+        <span class="pika-ribbon-label">{{ group.label }}</span>
+        <div class="pika-ribbon-buttons">
+          <button v-for="action in group.actions" :key="action.name" type="button"
+            class="pika-format-button" :class="{ 'is-active': formattingState[action.name] }"
+            :aria-label="action.label" :title="action.label" :aria-pressed="Boolean(formattingState[action.name])"
+            @click="applyFormatting(action.name)">
+            <span v-if="action.symbol" class="pika-format-symbol" :class="action.name">{{ action.symbol }}</span>
+            <span v-else class="material-symbols-outlined" aria-hidden="true">{{ action.icon }}</span>
+          </button>
+        </div>
+      </div>
+      <div class="pika-ribbon-group">
+        <span class="pika-ribbon-label">{{ $t('editor.fields') }}</span>
+        <div class="pika-ribbon-buttons">
+          <button v-for="action in textAtomActions" :key="action.name" type="button"
+            class="pika-format-button" :disabled="!atomStatuses[action.name]?.enabled"
+            :aria-label="action.label" :title="atomStatuses[action.name]?.reason || action.label"
+            @click="runAtomAction(action.name)">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ action.icon }}</span>
+          </button>
+        </div>
+      </div>
     </div>
     <div class="row background">
       <div v-if="noteType !== 'sheet'" id="editor" @focus="onEditorFocus"></div>
@@ -275,6 +285,32 @@ export default {
       editor: null,
       atomAdapter: null,
       atomStatuses: {},
+      formattingState: {},
+      formattingGroups: [
+        { name: 'font', label: t('format.bold'), actions: [
+          { name: 'bold', label: t('format.bold'), symbol: 'B' },
+          { name: 'italic', label: t('format.italic'), symbol: 'I' },
+          { name: 'underline', label: t('format.underline'), symbol: 'U' },
+          { name: 'strikethrough', label: t('format.strikethrough'), symbol: 'S' }
+        ] },
+        { name: 'paragraph', label: t('format.justifyLeft'), actions: [
+          { name: 'justifyLeft', label: t('format.justifyLeft'), icon: 'format_align_left' },
+          { name: 'justifyCenter', label: t('format.justifyCenter'), icon: 'format_align_center' },
+          { name: 'justifyRight', label: t('format.justifyRight'), icon: 'format_align_right' },
+          { name: 'orderedlist', label: t('format.orderedlist'), icon: 'format_list_numbered' },
+          { name: 'unorderedlist', label: t('format.unorderedlist'), icon: 'format_list_bulleted' },
+          { name: 'outdent', label: t('format.outdent'), icon: 'format_indent_decrease' },
+          { name: 'indent', label: t('format.indent'), icon: 'format_indent_increase' }
+        ] },
+        { name: 'style', label: t('format.heading', { level: 2 }), actions: [
+          ...[2,3,4,5,6].map(level => ({name: `h${level}`, label: t('format.heading', { level }), symbol: `H${level}`})),
+          { name: 'quote', label: t('format.quote'), icon: 'format_quote' }
+        ] },
+        { name: 'link', label: t('format.anchor'), actions: [
+          { name: 'anchor', label: t('format.anchor'), icon: 'link' },
+          { name: 'unlink', label: t('format.anchor'), icon: 'link_off' }
+        ] }
+      ],
       textAtomActions: [
         { name: 'checkbox', label: t('atoms.checkbox'), icon: 'check_box' },
         { name: 'checklist', label: t('atoms.checklist'), icon: 'checklist' },
@@ -310,6 +346,7 @@ export default {
     this.isUnmounted = true;
     this.loadRequestId += 1;
     document.removeEventListener('click', this.handleClickOutsideFab);
+    document.removeEventListener('selectionchange', this.updateFormattingState);
     if (this.autoSaveDebounceTimer) {
       clearTimeout(this.autoSaveDebounceTimer);
       this.autoSaveDebounceTimer = null;
@@ -326,6 +363,7 @@ export default {
   },
   mounted() {
     document.addEventListener('click', this.handleClickOutsideFab);
+    document.addEventListener('selectionchange', this.updateFormattingState);
     // Initialize autoSaveEnabled from localStorage and sync with store
     const savedAutoSave = localStorage.getItem('autoSaveEnabled');
     this.autoSaveEnabled = savedAutoSave !== 'false'; // Default true
@@ -343,6 +381,7 @@ export default {
         cleanTags: ['label', 'meta', 'script']
       },
       ...createMediumOptions(),
+      toolbar: false,
       extensions: createEditorAtomExtensions(MediumEditor, () => this.atomAdapter),
       'buttonLabels': 'fontawesome',
       placeholder: {
@@ -359,6 +398,7 @@ export default {
       explain: message => toastService.show(message)
     }));
     this.updateAtomStatuses();
+    this.updateFormattingState();
     this.$store.commit({type: 'updateRawText', content: this.atomAdapter.text()});
     this.$store.commit({type: 'setCharactersCount', count: this.atomAdapter.text().length});
     
@@ -370,6 +410,79 @@ export default {
     }
   },
   methods: {
+    onRibbonPointerDown(event) {
+      // Preserve the actual text selection before a toolbar click steals focus.
+      // Select controls do not exist in this ribbon; buttons can safely prevent focus.
+      if (event.target.closest('button')) {
+        this.atomAdapter?.rememberSelection();
+        event.preventDefault();
+      }
+    },
+    runAtomAction(name) {
+      this.atomAdapter?.action(name);
+      this.updateAtomStatuses();
+      this.updateFormattingState();
+    },
+    updateFormattingState() {
+      if (!this.editor || this.noteType === 'sheet') return;
+      const selection = document.getSelection();
+      if (!selection?.rangeCount || !this.editor.elements[0]?.contains(selection.anchorNode)) return;
+      const state = {};
+      for (const group of this.formattingGroups) {
+        for (const action of group.actions) {
+          const key = ({
+            orderedlist: 'insertOrderedList', unorderedlist: 'insertUnorderedList',
+            justifyLeft: 'justifyLeft', justifyCenter: 'justifyCenter', justifyRight: 'justifyRight'
+          })[action.name] || action.name;
+          if (/^h[2-6]$/.test(action.name) || action.name === 'quote') {
+            const element = selection.anchorNode?.nodeType === 1 ? selection.anchorNode : selection.anchorNode?.parentElement;
+            const tag = action.name === 'quote' ? 'blockquote' : action.name;
+            state[action.name] = Boolean(element?.closest(tag));
+          } else if (action.name !== 'anchor' && action.name !== 'unlink') {
+            try { state[action.name] = document.queryCommandState(key); } catch { state[action.name] = false; }
+          } else {
+            const element = selection.anchorNode?.nodeType === 1 ? selection.anchorNode : selection.anchorNode?.parentElement;
+            state[action.name] = action.name === 'anchor' && Boolean(element?.closest('a'));
+          }
+        }
+      }
+      this.formattingState = state;
+    },
+    applyFormatting(name) {
+      const root = this.editor?.elements?.[0];
+      if (!root || this.noteType === 'sheet') return;
+      // Preserve native contenteditable typing marks. execCommand on a collapsed
+      // caret toggles the *next characters*; on a range it formats that range.
+      this.atomAdapter?.restoreSelection?.();
+      root.focus({ preventScroll: true });
+      const selection = document.getSelection();
+      if (!selection?.rangeCount || !root.contains(selection.anchorNode)) return;
+      const commands = {
+        orderedlist: 'insertOrderedList', unorderedlist: 'insertUnorderedList',
+        quote: 'formatBlock', h2: 'formatBlock', h3: 'formatBlock',
+        h4: 'formatBlock', h5: 'formatBlock', h6: 'formatBlock'
+      };
+      if (name === 'anchor') {
+        const input = window.prompt(t('format.linkPlaceholder'), 'https://');
+        if (input === null) return;
+        let url;
+        try {
+          url = new URL(input.trim());
+          if (!['https:', 'http:', 'mailto:'].includes(url.protocol)) return;
+        } catch { return; }
+        if (selection.isCollapsed) {
+          document.execCommand('insertHTML', false, `<a href="${url.href.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${url.href.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</a>`);
+        } else document.execCommand('createLink', false, url.href);
+      } else {
+        document.execCommand(commands[name] || name, false,
+          /^h[2-6]$/.test(name) ? name.toUpperCase() : name === 'quote' ? 'BLOCKQUOTE' : null);
+      }
+      this.atomAdapter?.rememberSelection();
+      this.updateFormattingState();
+      this.updateAtomStatuses();
+      // Native input and the adapter's observer own persistence/undo.
+      this.editor.checkContentChanged(root);
+    },
     onIndexingPreferenceChange() {
       if (this.isLoadingNote) return;
       this.hasUnsavedChanges = true;
