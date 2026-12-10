@@ -1,4 +1,5 @@
 <template>
+  <div class="pika-mobile-format-host">
   <Teleport to="body">
     <div v-if="mobile && root && (editing || manual)" ref="dock" class="pika-mobile-dock"
       :style="dockStyle" @pointerdown="preservePointer" @focusout="onFocusOut">
@@ -40,6 +41,7 @@
   </Teleport>
   <button v-if="mobile && root && !editing && !manual" type="button" class="pika-mobile-format-trigger"
     :aria-label="$t('format.toolbar')" @click="activate">Aa</button>
+  </div>
 </template>
 
 <script>
