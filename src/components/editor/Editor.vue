@@ -1,5 +1,5 @@
 <template>
-  <div class="editor sticky-section" v-on:keydown.ctrl.s.prevent="save" v-on:keydown.meta.s.prevent="save">
+  <div class="editor sticky-section" :class="{ 'pika-mobile-editing': mobileDockActive }" v-on:keydown.ctrl.s.prevent="save" v-on:keydown.meta.s.prevent="save">
     <!-- Note Loading Overlay -->
     <transition name="note-loading-fade">
       <div v-if="isLoadingNote" class="note-loading-overlay">
@@ -42,7 +42,7 @@
       <span>{{ $t('editor.indexingEnabled') }}</span>
     </label>
     <div class="row" v-if="noteType !== 'sheet' || !isReadOnlySheet">
-      <div class="fixed-action-btn" ref="fab">
+      <div class="fixed-action-btn" ref="fab" v-show="!mobileDockActive">
         <a id="create_floating_btn" :aria-label="$t('editor.tools')" class="btn-floating btn-large floating-btn-orange toolbar-icon" @click.stop="fabOpen = !fabOpen">
           <span class="material-symbols-outlined fab-icon">mode_edit</span>
         </a>
@@ -92,21 +92,36 @@
         </ul>
       </div>
     </div>
-    <div v-if="noteType !== 'sheet'" class="pika-text-actions" role="toolbar" :aria-label="$t('editor.fields')">
-      <button
-        v-for="action in textAtomActions"
-        :key="action.name"
-        type="button"
-        :disabled="!atomStatuses[action.name]?.enabled"
-        :aria-label="action.label"
-        :title="atomStatuses[action.name]?.reason || action.label"
-        @pointerdown="preserveAtomSelection"
-        @click="atomAdapter?.action(action.name)"
-      >
-        <span class="material-symbols-outlined" aria-hidden="true">{{ action.icon }}</span>
-      </button>
-      <span class="pika-text-action-help">{{ $t('editor.fieldHelp') }}</span>
+    <div v-if="noteType !== 'sheet'" class="pika-format-ribbon pika-desktop-ribbon" role="toolbar" :aria-label="$t('editor.fields')" @pointerdown="onRibbonPointerDown">
+      <div class="pika-ribbon-group" v-for="group in formattingGroups" :key="group.name">
+        <span class="pika-ribbon-label">{{ group.label }}</span>
+        <div class="pika-ribbon-buttons">
+          <button v-for="action in group.actions" :key="action.name" type="button"
+            class="pika-format-button" :class="{ 'is-active': formattingState[action.name] }"
+            :aria-label="action.label" :title="action.label" :aria-pressed="Boolean(formattingState[action.name])"
+            @click="applyFormatting(action.name)">
+            <span v-if="action.symbol" class="pika-format-symbol" :class="action.name">{{ action.symbol }}</span>
+            <span v-else class="material-symbols-outlined" aria-hidden="true">{{ action.icon }}</span>
+          </button>
+        </div>
+      </div>
+      <div class="pika-ribbon-group">
+        <span class="pika-ribbon-label">{{ $t('editor.fields') }}</span>
+        <div class="pika-ribbon-buttons">
+          <button v-for="action in textAtomActions" :key="action.name" type="button"
+            class="pika-format-button" :disabled="!atomStatuses[action.name]?.enabled"
+            :aria-label="action.label" :title="atomStatuses[action.name]?.reason || action.label"
+            @click="runAtomAction(action.name)">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ action.icon }}</span>
+          </button>
+        </div>
+      </div>
     </div>
+    <MobileFormattingDock v-if="noteType !== 'sheet' && !isLoadingNote"
+      :root="editor?.elements?.[0]" :groups="formattingGroups" :state="formattingState"
+      :atom-actions="textAtomActions" :atom-statuses="atomStatuses"
+      @preserve="atomAdapter?.rememberSelection()" @format="applyFormatting"
+      @atom="runAtomAction" @active="setMobileDockActive" />
     <div class="row background">
       <div v-if="noteType !== 'sheet'" id="editor" @focus="onEditorFocus"></div>
       <div v-else class="sheet-container">
@@ -149,6 +164,8 @@
 
 <script>
 import { markRaw } from 'vue';
+import MobileFormattingDock from './MobileFormattingDock.vue';
+import { createFormattingController } from './adapters/formattingController';
 import { t } from '@/i18n';
 import { createSheetLabels, createMediumOptions } from '@/i18n/editorLabels';
 import NoteService from "@/services/noteService";
@@ -173,7 +190,7 @@ import {
 
 export default {
   components: {
-    Preloader
+    Preloader, MobileFormattingDock
   },
   emits: ['note-saved', 'open-attachments', 'open-pdf-export'],
   computed: {
@@ -218,6 +235,7 @@ export default {
       flush: 'sync'
     },
     id(newId, oldId) {
+      if (newId !== oldId) this.formattingState = {};
       if (newId !== oldId && this.editor) {
         if (newId === '') {
           this.loadRequestId += 1;
@@ -275,6 +293,37 @@ export default {
       editor: null,
       atomAdapter: null,
       atomStatuses: {},
+      formattingState: {},
+      formattingController: null,
+      mobileDockActive: false,
+      formattingGroups: [
+        { name: 'font', label: t('format.fontGroup'), actions: [
+          { name: 'bold', label: t('format.bold'), symbol: 'B' },
+          { name: 'italic', label: t('format.italic'), symbol: 'I' },
+          { name: 'underline', label: t('format.underline'), symbol: 'U' },
+          { name: 'strikethrough', label: t('format.strikethrough'), symbol: 'S' }
+        ] },
+        { name: 'paragraph', label: t('format.paragraphGroup'), actions: [
+          { name: 'justifyLeft', label: t('format.justifyLeft'), icon: 'format_align_left' },
+          { name: 'justifyCenter', label: t('format.justifyCenter'), icon: 'format_align_center' },
+          { name: 'justifyRight', label: t('format.justifyRight'), icon: 'format_align_right' },
+          { name: 'justifyFull', label: t('format.justifyFull'), symbol: '≡' },
+          { name: 'orderedlist', label: t('format.orderedlist'), icon: 'format_list_numbered' },
+          { name: 'unorderedlist', label: t('format.unorderedlist'), icon: 'format_list_bulleted' },
+          { name: 'outdent', label: t('format.outdent'), icon: 'format_indent_decrease' },
+          { name: 'indent', label: t('format.indent'), icon: 'format_indent_increase' }
+        ] },
+        { name: 'style', label: t('format.styleGroup'), actions: [
+          { name: 'normal', label: t('format.normal'), symbol: '¶' },
+          ...[2,3,4,5,6].map(level => ({name: `h${level}`, label: t('format.heading', { level }), symbol: `H${level}`})),
+          { name: 'quote', label: t('format.quote'), icon: 'format_quote' }
+        ] },
+        { name: 'link', label: t('format.anchor'), actions: [
+          { name: 'anchor', label: t('format.anchor'), icon: 'link' },
+          { name: 'unlink', label: t('format.unlink'), icon: 'link_off' },
+          { name: 'removeFormat', label: t('format.clear'), symbol: 'Tx' }
+        ] }
+      ],
       textAtomActions: [
         { name: 'checkbox', label: t('atoms.checkbox'), icon: 'check_box' },
         { name: 'checklist', label: t('atoms.checklist'), icon: 'checklist' },
@@ -310,6 +359,7 @@ export default {
     this.isUnmounted = true;
     this.loadRequestId += 1;
     document.removeEventListener('click', this.handleClickOutsideFab);
+    document.removeEventListener('selectionchange', this.updateFormattingState);
     if (this.autoSaveDebounceTimer) {
       clearTimeout(this.autoSaveDebounceTimer);
       this.autoSaveDebounceTimer = null;
@@ -326,6 +376,7 @@ export default {
   },
   mounted() {
     document.addEventListener('click', this.handleClickOutsideFab);
+    document.addEventListener('selectionchange', this.updateFormattingState);
     // Initialize autoSaveEnabled from localStorage and sync with store
     const savedAutoSave = localStorage.getItem('autoSaveEnabled');
     this.autoSaveEnabled = savedAutoSave !== 'false'; // Default true
@@ -343,6 +394,7 @@ export default {
         cleanTags: ['label', 'meta', 'script']
       },
       ...createMediumOptions(),
+      toolbar: false,
       extensions: createEditorAtomExtensions(MediumEditor, () => this.atomAdapter),
       'buttonLabels': 'fontawesome',
       placeholder: {
@@ -358,7 +410,14 @@ export default {
       onSelection: this.updateAtomStatuses,
       explain: message => toastService.show(message)
     }));
+    this.formattingController = markRaw(createFormattingController({
+      root: this.editor.elements[0], groups: () => this.formattingGroups,
+      adapter: this.atomAdapter, onState: state => { this.formattingState = state; },
+      onChange: () => { this.editor.checkContentChanged(this.editor.elements[0]); this.atomAdapter.refresh(); this.updateAtomStatuses(); },
+      linkPrompt: () => window.prompt(t('format.linkPlaceholder'), 'https://')
+    }));
     this.updateAtomStatuses();
+    this.updateFormattingState();
     this.$store.commit({type: 'updateRawText', content: this.atomAdapter.text()});
     this.$store.commit({type: 'setCharactersCount', count: this.atomAdapter.text().length});
     
@@ -370,6 +429,27 @@ export default {
     }
   },
   methods: {
+    onRibbonPointerDown(event) {
+      // Preserve the actual text selection before a toolbar click steals focus.
+      // Select controls do not exist in this ribbon; buttons can safely prevent focus.
+      if (event.target.closest('button')) {
+        this.atomAdapter?.rememberSelection();
+        event.preventDefault();
+      }
+    },
+    runAtomAction(name) {
+      this.atomAdapter?.action(name);
+      this.updateAtomStatuses();
+      this.updateFormattingState();
+    },
+    updateFormattingState() { this.formattingController?.update(); },
+    applyFormatting(name) {
+      if (this.noteType !== 'sheet' && !this.isLoadingNote) this.formattingController?.apply(name);
+    },
+    setMobileDockActive(active) {
+      this.mobileDockActive = active;
+      if (active) this.fabOpen = false;
+    },
     onIndexingPreferenceChange() {
       if (this.isLoadingNote) return;
       this.hasUnsavedChanges = true;

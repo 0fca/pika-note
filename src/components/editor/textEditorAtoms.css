@@ -108,3 +108,74 @@
 .medium-editor-toolbar li button.pika-atom-action:focus {
   background: transparent !important;
 }
+
+/* Persistent, responsive Word-style formatting ribbon; never floats over selections. */
+.pika-format-ribbon {
+  position: sticky;
+  top: var(--app-header-height, 0px);
+  z-index: 20;
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--color-border, #ddd);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-background, #fff);
+  box-shadow: 0 2px 6px rgba(0,0,0,.06);
+  scrollbar-width: thin;
+}
+.pika-ribbon-group { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; padding-right: 12px; border-right: 1px solid var(--color-border, #ddd); }
+.pika-ribbon-group:last-child { border-right: 0; padding-right: 0; }
+.pika-ribbon-label { font-size: 11px; color: var(--color-text-muted, #777); line-height: 1.2; }
+.pika-ribbon-buttons { display: flex; align-items: center; gap: 3px; }
+.pika-format-ribbon .pika-format-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; padding: 4px; flex: 0 0 auto;
+  color: var(--color-text, #222); background: transparent;
+  border: 1px solid transparent; border-radius: 6px;
+  box-shadow: none; cursor: pointer;
+}
+.pika-format-button .material-symbols-outlined { font-size: 20px; }
+.pika-format-symbol { font-size: 17px; font-weight: 650; }
+.pika-format-symbol.italic { font-style: italic; }
+.pika-format-symbol.underline { text-decoration: underline; }
+.pika-format-symbol.strikethrough { text-decoration: line-through; }
+.pika-format-button:hover { background: var(--color-background-soft, #eee); }
+.pika-format-button.is-active { color: var(--color-primary, #db8000); background: var(--color-background-soft, #f8ebd9); border-color: var(--color-primary, #db8000); }
+.pika-format-button:focus-visible { outline: 2px solid var(--color-primary, #db8000); outline-offset: 1px; }
+.pika-format-button:disabled { opacity: .4; cursor: not-allowed; }
+@media (max-width: 600px) {
+  .pika-format-ribbon { gap: 8px; padding: 6px; border-radius: 6px; }
+  .pika-format-ribbon .pika-format-button { width: 40px; height: 40px; }
+}
+
+/* Teleported accessory dock avoids clipping by the workspace scroll container. */
+.pika-mobile-format-trigger { display: none; }
+.pika-mobile-dock {
+  position: fixed; z-index: 999; box-sizing: border-box;
+  background: var(--color-background, #fff); color: var(--color-text, #222);
+  border-top: 1px solid var(--color-border, #ddd);
+  box-shadow: 0 -3px 12px rgba(0,0,0,.08);
+  padding: 4px env(safe-area-inset-right, 0px) var(--pika-dock-safe, 0px) env(safe-area-inset-left, 0px);
+}
+.pika-mobile-quick { display: flex; justify-content: space-evenly; align-items: center; overflow-x: auto; }
+.pika-mobile-dock .pika-format-button, .pika-mobile-format-trigger {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px; padding: 4px;
+  background: transparent; color: var(--color-text, #222);
+  border: 1px solid transparent; border-radius: 6px; cursor: pointer; box-shadow: none;
+  touch-action: manipulation;
+}
+.pika-mobile-dock .pika-format-button.is-active { color: var(--color-primary, #db8000); border-color: var(--color-primary, #db8000); background: var(--color-background-soft, #eee); }
+.pika-mobile-panel { max-height: min(230px, calc(var(--pika-visible-height, 400px) * .38)); overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px; }
+.pika-mobile-group { margin-bottom: 6px; }
+.pika-mobile-actions { display: flex; flex-wrap: wrap; gap: 2px; }
+@media (max-width: 767px), (pointer: coarse) and (max-width: 1024px) {
+  .pika-desktop-ribbon { display: none; }
+  .pika-mobile-format-trigger { display: inline-flex; margin-bottom: 6px; border-color: var(--color-border, #ddd); font-weight: 600; }
+  .fullscreen-container:has(.pika-mobile-editing) .stats-footer { visibility: hidden; }
+  .pika-mobile-editing { padding-bottom: 60px; }
+}
