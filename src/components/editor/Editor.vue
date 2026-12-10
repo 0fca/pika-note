@@ -453,7 +453,6 @@ export default {
       if (!root || this.noteType === 'sheet') return;
       // Preserve native contenteditable typing marks. execCommand on a collapsed
       // caret toggles the *next characters*; on a range it formats that range.
-      this.atomAdapter?.restoreSelection?.();
       root.focus({ preventScroll: true });
       const selection = document.getSelection();
       if (!selection?.rangeCount || !root.contains(selection.anchorNode)) return;
@@ -463,7 +462,11 @@ export default {
         h4: 'formatBlock', h5: 'formatBlock', h6: 'formatBlock'
       };
       if (name === 'anchor') {
+        // Prompting loses the selection; capture and restore it after the dialog.
+        const selectedRange = selection.getRangeAt(0).cloneRange();
         const input = window.prompt(t('format.linkPlaceholder'), 'https://');
+        selection.removeAllRanges();
+        selection.addRange(selectedRange);
         if (input === null) return;
         let url;
         try {
@@ -482,6 +485,7 @@ export default {
       this.updateAtomStatuses();
       // Native input and the adapter's observer own persistence/undo.
       this.editor.checkContentChanged(root);
+      this.atomAdapter?.refresh();
     },
     onIndexingPreferenceChange() {
       if (this.isLoadingNote) return;
