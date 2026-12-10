@@ -1,5 +1,5 @@
 <template>
-  <div class="editor sticky-section" v-on:keydown.ctrl.s.prevent="save" v-on:keydown.meta.s.prevent="save">
+  <div class="editor sticky-section" :class="{ 'pika-mobile-editing': mobileDockActive }" v-on:keydown.ctrl.s.prevent="save" v-on:keydown.meta.s.prevent="save">
     <!-- Note Loading Overlay -->
     <transition name="note-loading-fade">
       <div v-if="isLoadingNote" class="note-loading-overlay">
@@ -42,7 +42,7 @@
       <span>{{ $t('editor.indexingEnabled') }}</span>
     </label>
     <div class="row" v-if="noteType !== 'sheet' || !isReadOnlySheet">
-      <div class="fixed-action-btn" ref="fab">
+      <div class="fixed-action-btn" ref="fab" v-show="!mobileDockActive">
         <a id="create_floating_btn" :aria-label="$t('editor.tools')" class="btn-floating btn-large floating-btn-orange toolbar-icon" @click.stop="fabOpen = !fabOpen">
           <span class="material-symbols-outlined fab-icon">mode_edit</span>
         </a>
@@ -92,7 +92,7 @@
         </ul>
       </div>
     </div>
-    <div v-if="noteType !== 'sheet'" class="pika-format-ribbon" role="toolbar" :aria-label="$t('editor.fields')" @pointerdown="onRibbonPointerDown">
+    <div v-if="noteType !== 'sheet'" class="pika-format-ribbon pika-desktop-ribbon" role="toolbar" :aria-label="$t('editor.fields')" @pointerdown="onRibbonPointerDown">
       <div class="pika-ribbon-group" v-for="group in formattingGroups" :key="group.name">
         <span class="pika-ribbon-label">{{ group.label }}</span>
         <div class="pika-ribbon-buttons">
@@ -117,6 +117,11 @@
         </div>
       </div>
     </div>
+    <MobileFormattingDock v-if="noteType !== 'sheet' && !isLoadingNote"
+      :root="editor?.elements?.[0]" :groups="formattingGroups" :state="formattingState"
+      :atom-actions="textAtomActions" :atom-statuses="atomStatuses"
+      @preserve="atomAdapter?.rememberSelection()" @format="applyFormatting"
+      @atom="runAtomAction" @active="setMobileDockActive" />
     <div class="row background">
       <div v-if="noteType !== 'sheet'" id="editor" @focus="onEditorFocus"></div>
       <div v-else class="sheet-container">
@@ -159,6 +164,8 @@
 
 <script>
 import { markRaw } from 'vue';
+import MobileFormattingDock from './MobileFormattingDock.vue';
+import { createFormattingController } from './adapters/formattingController';
 import { t } from '@/i18n';
 import { createSheetLabels, createMediumOptions } from '@/i18n/editorLabels';
 import NoteService from "@/services/noteService";
@@ -183,7 +190,7 @@ import {
 
 export default {
   components: {
-    Preloader
+    Preloader, MobileFormattingDock
   },
   emits: ['note-saved', 'open-attachments', 'open-pdf-export'],
   computed: {
@@ -228,6 +235,7 @@ export default {
       flush: 'sync'
     },
     id(newId, oldId) {
+      if (newId !== oldId) this.formattingState = {};
       if (newId !== oldId && this.editor) {
         if (newId === '') {
           this.loadRequestId += 1;
@@ -286,29 +294,34 @@ export default {
       atomAdapter: null,
       atomStatuses: {},
       formattingState: {},
+      formattingController: null,
+      mobileDockActive: false,
       formattingGroups: [
-        { name: 'font', label: t('format.bold'), actions: [
+        { name: 'font', label: t('format.fontGroup'), actions: [
           { name: 'bold', label: t('format.bold'), symbol: 'B' },
           { name: 'italic', label: t('format.italic'), symbol: 'I' },
           { name: 'underline', label: t('format.underline'), symbol: 'U' },
           { name: 'strikethrough', label: t('format.strikethrough'), symbol: 'S' }
         ] },
-        { name: 'paragraph', label: t('format.justifyLeft'), actions: [
+        { name: 'paragraph', label: t('format.paragraphGroup'), actions: [
           { name: 'justifyLeft', label: t('format.justifyLeft'), icon: 'format_align_left' },
           { name: 'justifyCenter', label: t('format.justifyCenter'), icon: 'format_align_center' },
           { name: 'justifyRight', label: t('format.justifyRight'), icon: 'format_align_right' },
+          { name: 'justifyFull', label: t('format.justifyFull'), symbol: '≡' },
           { name: 'orderedlist', label: t('format.orderedlist'), icon: 'format_list_numbered' },
           { name: 'unorderedlist', label: t('format.unorderedlist'), icon: 'format_list_bulleted' },
           { name: 'outdent', label: t('format.outdent'), icon: 'format_indent_decrease' },
           { name: 'indent', label: t('format.indent'), icon: 'format_indent_increase' }
         ] },
-        { name: 'style', label: t('format.heading', { level: 2 }), actions: [
+        { name: 'style', label: t('format.styleGroup'), actions: [
+          { name: 'normal', label: t('format.normal'), symbol: '¶' },
           ...[2,3,4,5,6].map(level => ({name: `h${level}`, label: t('format.heading', { level }), symbol: `H${level}`})),
           { name: 'quote', label: t('format.quote'), icon: 'format_quote' }
         ] },
         { name: 'link', label: t('format.anchor'), actions: [
           { name: 'anchor', label: t('format.anchor'), icon: 'link' },
-          { name: 'unlink', label: t('format.anchor'), icon: 'link_off' }
+          { name: 'unlink', label: t('format.unlink'), icon: 'link_off' },
+          { name: 'removeFormat', label: t('format.clear'), symbol: 'Tx' }
         ] }
       ],
       textAtomActions: [
@@ -397,6 +410,12 @@ export default {
       onSelection: this.updateAtomStatuses,
       explain: message => toastService.show(message)
     }));
+    this.formattingController = markRaw(createFormattingController({
+      root: this.editor.elements[0], groups: () => this.formattingGroups,
+      adapter: this.atomAdapter, onState: state => { this.formattingState = state; },
+      onChange: () => { this.editor.checkContentChanged(this.editor.elements[0]); this.atomAdapter.refresh(); this.updateAtomStatuses(); },
+      linkPrompt: () => window.prompt(t('format.linkPlaceholder'), 'https://')
+    }));
     this.updateAtomStatuses();
     this.updateFormattingState();
     this.$store.commit({type: 'updateRawText', content: this.atomAdapter.text()});
@@ -423,69 +442,13 @@ export default {
       this.updateAtomStatuses();
       this.updateFormattingState();
     },
-    updateFormattingState() {
-      if (!this.editor || this.noteType === 'sheet') return;
-      const selection = document.getSelection();
-      if (!selection?.rangeCount || !this.editor.elements[0]?.contains(selection.anchorNode)) return;
-      const state = {};
-      for (const group of this.formattingGroups) {
-        for (const action of group.actions) {
-          const key = ({
-            orderedlist: 'insertOrderedList', unorderedlist: 'insertUnorderedList',
-            justifyLeft: 'justifyLeft', justifyCenter: 'justifyCenter', justifyRight: 'justifyRight'
-          })[action.name] || action.name;
-          if (/^h[2-6]$/.test(action.name) || action.name === 'quote') {
-            const element = selection.anchorNode?.nodeType === 1 ? selection.anchorNode : selection.anchorNode?.parentElement;
-            const tag = action.name === 'quote' ? 'blockquote' : action.name;
-            state[action.name] = Boolean(element?.closest(tag));
-          } else if (action.name !== 'anchor' && action.name !== 'unlink') {
-            try { state[action.name] = document.queryCommandState(key); } catch { state[action.name] = false; }
-          } else {
-            const element = selection.anchorNode?.nodeType === 1 ? selection.anchorNode : selection.anchorNode?.parentElement;
-            state[action.name] = action.name === 'anchor' && Boolean(element?.closest('a'));
-          }
-        }
-      }
-      this.formattingState = state;
-    },
+    updateFormattingState() { this.formattingController?.update(); },
     applyFormatting(name) {
-      const root = this.editor?.elements?.[0];
-      if (!root || this.noteType === 'sheet') return;
-      // Preserve native contenteditable typing marks. execCommand on a collapsed
-      // caret toggles the *next characters*; on a range it formats that range.
-      root.focus({ preventScroll: true });
-      const selection = document.getSelection();
-      if (!selection?.rangeCount || !root.contains(selection.anchorNode)) return;
-      const commands = {
-        orderedlist: 'insertOrderedList', unorderedlist: 'insertUnorderedList',
-        quote: 'formatBlock', h2: 'formatBlock', h3: 'formatBlock',
-        h4: 'formatBlock', h5: 'formatBlock', h6: 'formatBlock'
-      };
-      if (name === 'anchor') {
-        // Prompting loses the selection; capture and restore it after the dialog.
-        const selectedRange = selection.getRangeAt(0).cloneRange();
-        const input = window.prompt(t('format.linkPlaceholder'), 'https://');
-        selection.removeAllRanges();
-        selection.addRange(selectedRange);
-        if (input === null) return;
-        let url;
-        try {
-          url = new URL(input.trim());
-          if (!['https:', 'http:', 'mailto:'].includes(url.protocol)) return;
-        } catch { return; }
-        if (selection.isCollapsed) {
-          document.execCommand('insertHTML', false, `<a href="${url.href.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${url.href.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</a>`);
-        } else document.execCommand('createLink', false, url.href);
-      } else {
-        document.execCommand(commands[name] || name, false,
-          /^h[2-6]$/.test(name) ? name.toUpperCase() : name === 'quote' ? 'BLOCKQUOTE' : null);
-      }
-      this.atomAdapter?.rememberSelection();
-      this.updateFormattingState();
-      this.updateAtomStatuses();
-      // Native input and the adapter's observer own persistence/undo.
-      this.editor.checkContentChanged(root);
-      this.atomAdapter?.refresh();
+      if (this.noteType !== 'sheet' && !this.isLoadingNote) this.formattingController?.apply(name);
+    },
+    setMobileDockActive(active) {
+      this.mobileDockActive = active;
+      if (active) this.fabOpen = false;
     },
     onIndexingPreferenceChange() {
       if (this.isLoadingNote) return;
