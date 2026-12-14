@@ -44,7 +44,12 @@
               <div v-if="aiResult.sources.length" class="ask-sources">
                 <div class="ask-source-heading">{{ $t('search.askSources') }}</div>
                 <ul>
-                  <li v-for="source in aiResult.sources" :key="source.title">{{ source.title }}</li>
+                  <li v-for="source in aiResult.sources" :key="source.noteId || source.title">
+                    <a v-if="source.noteId && aiState === 'found'" class="ask-source-link"
+                      :href="$router.resolve('/editor/' + source.noteId).href"
+                      @click.prevent="selectSource(source)">{{ source.title }}</a>
+                    <span v-else>{{ source.title }}</span>
+                  </li>
                 </ul>
               </div>
               <p v-if="!aiResult.retrievalComplete" class="ask-coverage">
@@ -110,7 +115,7 @@ export default {
       query: '', results: [], loading: false, searched: false, searchError: '',
       searchRequestId: 0, debounceTimer: null, noteService: new NoteService(),
       useAiSearch: false, aiState: 'idle', aiResult: null, aiErrorKey: '',
-      askRequestId: 0, askController: null, noteAskService: new NoteAskService()
+      openingSource: false, askRequestId: 0, askController: null, noteAskService: new NoteAskService()
     };
   },
   watch: {
@@ -212,6 +217,23 @@ export default {
     close() {
       this.resetSearch(true);
       this.$emit('close');
+    },
+    async selectSource(source) {
+      if (!this.visible || this.aiState !== 'found' || !source.noteId || this.openingSource) return;
+      const requestId = this.askRequestId;
+      const bucketId = this.bucketId;
+      this.openingSource = true;
+      try {
+        const note = await this.noteService.getNote(source.noteId);
+        if (!this.visible || requestId !== this.askRequestId || bucketId !== this.bucketId) return;
+        if (!note || note.bucketId !== bucketId) throw new Error('Invalid source scope');
+        this.selectNote({ ...note, id: source.noteId });
+      } catch {
+        if (this.visible && requestId === this.askRequestId) {
+          this.aiState = 'error';
+          this.aiErrorKey = 'search.askFailed';
+        }
+      } finally { this.openingSource = false; }
     },
     selectNote(note) {
       this.$emit('note-selected', note);
@@ -349,6 +371,8 @@ export default {
   color: var(--color-text-secondary, #777);
   overflow-wrap: anywhere;
 }
+.ask-source-link { color: var(--color-primary, #0a4492); text-decoration: underline; cursor: pointer; display: inline-block; padding: 5px 0; }
+.ask-source-link:focus-visible { outline: 2px solid var(--color-primary, #0a4492); outline-offset: 2px; }
 .ask-source-heading { font-weight: 600; }
 .ask-sources ul { padding-left: 18px; margin: 4px 0; }
 .ask-coverage { border-top: 1px solid var(--color-border, #ddd); padding-top: 10px; }

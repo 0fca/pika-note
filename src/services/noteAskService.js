@@ -2,6 +2,7 @@ import { authFetch } from './fetchClient.js';
 import { i18n } from '../i18n/index.js';
 
 const baseUrl = process.env.VUE_APP_API_BASE_URL || 'https://noteapi.lukas-bownik.net';
+const validNoteId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) && value !== '00000000-0000-0000-0000-000000000000';
 const statuses = new Set(['found', 'not_found', 'uncertain']);
 
 export function askErrorKey(error) {
@@ -32,6 +33,6 @@ export default class NoteAskService {
       (data.status === 'not_found' && (!data.retrievalComplete || data.sources.length)))
       throw new Error('Invalid note search response');
     return { status: data.status, answer: data.answer, retrievalComplete: data.retrievalComplete,
-      sources: [...new Set(data.sources.map(source => source.title))].map(title => ({ title })) };
+      sources: data.sources.map(source => ({ title: source.title, noteId: validNoteId(source.noteId) ? source.noteId.toLowerCase() : null })) .filter((source, i, all) => all.findIndex(item => source.noteId ? item.noteId === source.noteId : !item.noteId && item.title === source.title) === i) };
   }
 }
