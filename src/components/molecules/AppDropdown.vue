@@ -68,7 +68,7 @@
         <a
           href="https://ai.lukas-bownik.net/"
           class="app-menu-item"
-          title="Pika AI Assistant"
+          title="Pika AI Platform"
           role="menuitem"
         >
           <svg
@@ -84,7 +84,7 @@
               d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
             ></path>
           </svg>
-          <span>Pika AI Assistant</span>
+          <span>Pika AI Platform</span>
         </a>
         <a
           href="https://cloud.lukas-bownik.net/status"

@@ -46,7 +46,7 @@
         <a
           href="https://ai.lukas-bownik.net/"
           class="app-menu-item"
-          title="Pika AI Assistant"
+          title="Pika AI Platform"
           role="menuitem"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
@@ -55,7 +55,7 @@
             <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>
             <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>
           </svg>
-          <span>Pika AI Assistant</span>
+          <span>Pika AI Platform</span>
         </a>
         <a
           href="https://note.lukas-bownik.net/"
