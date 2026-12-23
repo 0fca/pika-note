@@ -77,9 +77,9 @@
                 <span class="material-symbols-outlined">storage</span>
                 <span>Pika Core</span>
               </a>
-              <a class="drawer-app-item" href="https://ai.lukas-bownik.net/" title="Pika AI Assistant">
+              <a class="drawer-app-item" href="https://ai.lukas-bownik.net/" title="Pika AI Platform">
                 <span class="material-symbols-outlined">chat</span>
-                <span>Pika AI Assistant</span>
+                <span>Pika AI Platform</span>
               </a>
               <a class="drawer-app-item" href="https://cloud.lukas-bownik.net/status" title="Pika Status">
                 <span class="material-symbols-outlined">vital_signs</span>
